@@ -123,6 +123,7 @@
   }
   .recipe-toolbar .btn {
     width: 100%;
+    border: 2px dashed var(--color-primary);
   }
   .recipe-margin .field {
     width: 6rem;
