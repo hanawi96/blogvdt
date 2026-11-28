@@ -77,16 +77,33 @@ export function orderListSort(value: string | null | undefined): OrderSort {
   return value === 'newest' ? 'newest' : 'oldest';
 }
 
+/** Ngữ cảnh mặc định status list: chuỗi = ô tìm; object = tìm và/hoặc lọc ngày. */
+export type OrderListStatusContext =
+  | string
+  | {
+      query?: string;
+      from?: string;
+      to?: string;
+    };
+
 /**
  * Trạng thái list.
- * Không tìm → mặc định «Chưa gửi hàng». Có ô tìm và không chỉ định status → «Tất cả»
- * (tránh sót đơn đã gửi khi tra SĐT/mã). `status` tường minh trên URL vẫn được tôn trọng.
+ * Không tìm / không lọc ngày → mặc định «Chưa gửi hàng».
+ * Có ô tìm hoặc lọc ngày và không chỉ định status → «Tất cả»
+ * (tránh sót đơn khi tra SĐT/mã hoặc xem theo ngày). `status` tường minh trên URL vẫn được tôn trọng.
  */
-export function orderListStatus(value: string | null | undefined, query?: string): OrderListStatus {
+export function orderListStatus(
+  value: string | null | undefined,
+  context?: OrderListStatusContext,
+): OrderListStatus {
   if (value === 'processing') return 'processing';
   if (value === 'all' || value === '') return '';
   if (value && isOrderListFilter(value)) return value;
-  if (query !== undefined) {
+  if (context !== undefined) {
+    const query = typeof context === 'string' ? context : (context.query ?? '');
+    const from = typeof context === 'string' ? '' : dayParam(context.from);
+    const to = typeof context === 'string' ? '' : dayParam(context.to);
+    if (from || to) return '';
     const term = orderSearchTerm(query);
     if (term.phone || term.text) return '';
   }

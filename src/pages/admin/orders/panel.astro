@@ -32,11 +32,11 @@ const session = Astro.locals.adminSession;
 if (!session) return Astro.redirect(routes.adminLogin);
 
 const query = Astro.url.searchParams.get('q') ?? '';
-const status = orderListStatus(Astro.url.searchParams.get('status'), query);
-const source = orderListSource(Astro.url.searchParams.get('source'));
-const payment = orderListPayment(Astro.url.searchParams.get('payment'));
 const from = Astro.url.searchParams.get('from') ?? '';
 const to = Astro.url.searchParams.get('to') ?? '';
+const status = orderListStatus(Astro.url.searchParams.get('status'), { query, from, to });
+const source = orderListSource(Astro.url.searchParams.get('source'));
+const payment = orderListPayment(Astro.url.searchParams.get('payment'));
 const tag = orderListTag(Astro.url.searchParams.get('tag'));
 const sort = orderListSort(Astro.url.searchParams.get('sort'));
 const page = Number(Astro.url.searchParams.get('page') ?? '1');

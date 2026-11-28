@@ -52,7 +52,7 @@ describe('pnlQuickChipPresets', () => {
     const chips = pnlQuickChipPresets(Date.parse('2026-11-28T10:00:00+07:00'));
     expect(chips.map((item) => item.id)).toEqual(['today', 'yesterday', '7', '30', '60', '90']);
     expect(chips.find((item) => item.id === '7')).toMatchObject({
-      label: '7 ngày gần nhất',
+      label: '7 ngày qua',
       from: '2026-11-22',
       to: '2026-11-28',
     });

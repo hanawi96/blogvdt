@@ -25,11 +25,11 @@ const session = Astro.locals.adminSession;
 if (!session) return Astro.redirect(routes.adminLogin);
 
 const query = Astro.url.searchParams.get('q') ?? '';
-const status = orderListStatus(Astro.url.searchParams.get('status'), query);
-const source = orderListSource(Astro.url.searchParams.get('source'));
-const payment = orderListPayment(Astro.url.searchParams.get('payment'));
 const from = Astro.url.searchParams.get('from') ?? '';
 const to = Astro.url.searchParams.get('to') ?? '';
+const status = orderListStatus(Astro.url.searchParams.get('status'), { query, from, to });
+const source = orderListSource(Astro.url.searchParams.get('source'));
+const payment = orderListPayment(Astro.url.searchParams.get('payment'));
 const tag = orderListTag(Astro.url.searchParams.get('tag'));
 const sort = orderListSort(Astro.url.searchParams.get('sort'));
 const page = Number(Astro.url.searchParams.get('page') ?? '1');
@@ -656,16 +656,16 @@ const shippedPanelHref =
     const label = form.querySelector('[data-order-date-label]');
     const trigger = form.querySelector('[data-order-date-open]');
     const qVal = params.get('q') ?? '';
+    const fromVal = params.get('from') ?? '';
+    const toVal = params.get('to') ?? '';
     if (q instanceof HTMLInputElement) q.value = qVal;
     if (status instanceof HTMLSelectElement) {
       const rawStatus = params.get('status');
-      // Khớp server: có ô tìm mà URL không có status → «Tất cả».
-      status.value = rawStatus || (qVal.trim() ? 'all' : 'unshipped');
+      // Khớp server: có ô tìm / lọc ngày mà URL không có status → «Tất cả».
+      status.value = rawStatus || (qVal.trim() || fromVal || toVal ? 'all' : 'unshipped');
     }
     if (source instanceof HTMLSelectElement) source.value = params.get('source') ?? '';
     if (payment instanceof HTMLSelectElement) payment.value = params.get('payment') ?? '';
-    const fromVal = params.get('from') ?? '';
-    const toVal = params.get('to') ?? '';
     const tagVal = params.get('tag') === 'the-ten' ? 'the-ten' : '';
     if (from instanceof HTMLInputElement) from.value = fromVal;
     if (to instanceof HTMLInputElement) to.value = toVal;
@@ -878,6 +878,13 @@ const shippedPanelHref =
     const applyDates = (nextFrom: string, nextTo: string) => {
       if (fromInput) fromInput.value = nextFrom;
       if (toInput) toInput.value = nextTo;
+      // Lọc ngày → «Tất cả trạng thái»; xóa ngày (và không còn ô tìm) → lại «Chưa gửi hàng».
+      const statusSelect = form.querySelector('select[name="status"]');
+      const qInput = form.querySelector('input[name="q"]');
+      if (statusSelect instanceof HTMLSelectElement) {
+        if (nextFrom || nextTo) statusSelect.value = 'all';
+        else if (!(qInput instanceof HTMLInputElement && qInput.value.trim())) statusSelect.value = 'unshipped';
+      }
       showError(false);
       dateDialog.close();
       goSearch?.();

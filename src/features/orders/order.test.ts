@@ -103,6 +103,15 @@ describe('đơn hàng', () => {
     expect(orderListStatus('shipped', '0886815229')).toBe('shipped');
   });
 
+  it('có lọc ngày và không chỉ định status → mặc định tất cả trạng thái', () => {
+    expect(orderListStatus(null, { from: '2025-11-21', to: '2025-11-21' })).toBe('');
+    expect(orderListStatus(undefined, { from: '2025-11-01', to: '2025-11-30' })).toBe('');
+    expect(orderListStatus(null, { from: 'bad', to: 'bad' })).toBe('unshipped');
+    expect(orderListStatus('unshipped', { from: '2025-11-21', to: '2025-11-21' })).toBe('unshipped');
+    expect(orderListStatus('shipped', { from: '2025-11-21', to: '2025-11-21' })).toBe('shipped');
+    expect(orderListStatus(null, { query: '0886815229', from: '2025-11-21', to: '2025-11-21' })).toBe('');
+  });
+
   it('bộ lọc list chỉ nhận nguồn khách hợp lệ', () => {
     expect(isOrderSource('zalo')).toBe(true);
     expect(isOrderSource('web')).toBe(true);

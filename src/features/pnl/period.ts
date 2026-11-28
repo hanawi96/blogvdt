@@ -43,10 +43,10 @@ export function pnlQuickPresets(now = Date.now()): PnlQuickPreset[] {
   return [
     { id: 'today', label: 'Hôm nay', from: today.from, to: today.to },
     { id: 'yesterday', label: 'Hôm qua', from: yesterday.from, to: yesterday.to },
-    { id: '7', label: '7 ngày gần nhất', from: last7.from, to: last7.to },
-    { id: '30', label: '30 ngày gần nhất', from: last30.from, to: last30.to },
-    { id: '60', label: '60 ngày gần nhất', from: last60.from, to: last60.to },
-    { id: '90', label: '90 ngày gần nhất', from: last90.from, to: last90.to },
+    { id: '7', label: '7 ngày qua', from: last7.from, to: last7.to },
+    { id: '30', label: '30 ngày qua', from: last30.from, to: last30.to },
+    { id: '60', label: '60 ngày qua', from: last60.from, to: last60.to },
+    { id: '90', label: '90 ngày qua', from: last90.from, to: last90.to },
   ];
 }
 

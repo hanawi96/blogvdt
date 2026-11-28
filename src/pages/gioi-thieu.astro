@@ -1,4 +1,5 @@
 ---
+import { BRACELET_PROCESS_STEPS } from '../features/content/bracelet-process';
 import { staticChrome } from '../features/content/policies';
 import { getPublicSite } from '../features/settings/settings';
 import PublicLayout from '../layouts/PublicLayout.astro';
@@ -22,15 +23,6 @@ const meta = buildMeta(getSiteOrigin(Astro.url.origin), {
 });
 
 const zaloHref = chrome.zaloUrl || 'https://zalo.me/0972483892';
-
-const PROCESS = [
-  { img: '/Images/quy-trinh/quy-trinh-lam-vong_1.webp', step: 'Chọn nguyên liệu', text: 'Chọn cành dâu già, chắc, đặc lõi từ vườn nhà.' },
-  { img: '/Images/quy-trinh/quy-trinh-lam-vong_2.webp', step: 'Bóc & phơi', text: 'Bóc vỏ rồi phơi nắng khoảng 4 ngày cho cành khô.' },
-  { img: '/Images/quy-trinh/quy-trinh-lam-vong_3.webp', step: 'Mài nhỏ cành', text: 'Mài bằng giấy mài đến kích thước phù hợp.' },
-  { img: '/Images/quy-trinh/quy-trinh-lam-vong_4.webp', step: 'Cắt hạt & khoan', text: 'Cắt thành hạt nhỏ rồi khoan lỗ để xỏ vòng.' },
-  { img: '/Images/quy-trinh/quy-trinh-lam-vong_5.webp', step: 'Mài mịn viền', text: 'Mài nhẵn từng hạt, loại bỏ dăm gỗ ở viền.' },
-  { img: '/Images/quy-trinh/quy-trinh-lam-vong_6.webp', step: 'Xỏ & hoàn thiện', text: 'Kết hạt, phối charm bạc theo mẫu mẹ chọn.' },
-];
 
 const VALUES = [
   { title: 'Chân thật trong nguyên liệu', text: 'Chọn cành dâu tằm thật từ nguồn trồng dâu mà gia đình biết rõ.' },
@@ -96,12 +88,22 @@ async function loadChrome() {
         <h2 id="gt-2" class="about-h2">Từ cành dâu mộc mạc đến chiếc vòng nhỏ xinh</h2>
         <p>Một chiếc vòng dâu tằm nhìn nhỏ xíu vậy thôi, nhưng để hoàn thiện lại phải trải qua khá nhiều công đoạn thủ công — từ chọn cành, phơi khô, mài nhỏ, cắt hạt, khoan lỗ cho đến mài mịn và xỏ thành vòng.</p>
         <ol class="about-process">
-          {PROCESS.map((p, i) => (
-            <li class="about-process-card">
+          {BRACELET_PROCESS_STEPS.map((step, i) => (
+            <li class="about-process-step">
               <span class="about-process-num" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
-              <img src={p.img} alt={`Bước ${i + 1}: ${p.step}`} width="400" height="400" loading="lazy" decoding="async" sizes="(min-width: 48rem) 15rem, 42vw" />
-              <strong>{p.step}</strong>
-              <span>{p.text}</span>
+              <img
+                class="about-process-photo"
+                src={step.img}
+                alt={`Bước ${i + 1}: ${step.title}`}
+                width="160"
+                height="160"
+                loading="lazy"
+                decoding="async"
+              />
+              <div class="about-process-copy">
+                <strong>{step.title}</strong>
+                <span>{step.text}</span>
+              </div>
             </li>
           ))}
         </ol>
@@ -168,7 +170,7 @@ async function loadChrome() {
           <p class="policy-contact-name">Vòng Dâu Tằm By Ánh</p>
           <ul class="policy-contact-list">
             <li><span>Đơn vị kinh doanh</span><p>Hộ kinh doanh Nguyễn Văn Yên 1996</p></li>
-            <li><span>Website</span><a href="https://vongdautambyanh.vn" target="_blank" rel="noopener">vongdautambyanh.vn</a></li>
+            <li><span>Website</span><a href="https://vongdautambyanh.com" target="_blank" rel="noopener">vongdautambyanh.com</a></li>
             <li><span>Zalo / Điện thoại</span><a href="tel:0972483892">0972 483 892</a></li>
             <li><span>Email</span><a href="mailto:vondautambyanh@gmail.com">vondautambyanh@gmail.com</a></li>
             <li><span>Địa chỉ</span><p>Xóm 4, Đông Cao, Mê Linh, Hà Nội.</p></li>
