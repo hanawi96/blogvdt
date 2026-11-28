@@ -1809,7 +1809,10 @@
     return `<div class="pick-panel" data-pick-panel>
       ${weightBlock}
       <div class="pick-panel-actions">
-        <button type="button" class="btn btn-primary pick-add" data-weight-add>Thêm vào đơn</button>
+        <button type="button" class="btn btn-primary pick-add" data-weight-add>
+          <svg class="pick-add-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          Thêm vào đơn
+        </button>
       </div>
     </div>`;
   }

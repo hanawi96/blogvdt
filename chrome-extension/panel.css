@@ -1072,8 +1072,49 @@ body.is-auth .panel-status:not([hidden]) {
 }
 
 .pick-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
   width: 100%;
-  min-height: 2.35rem;
+  min-height: 2.65rem;
+  border: 0;
+  border-radius: 0.75rem;
+  padding: 0.7rem 1rem;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: 0.015em;
+  box-shadow: 0 8px 18px color-mix(in srgb, var(--accent) 28%, transparent);
+  transition: background 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+}
+
+.pick-add:hover {
+  border: 0;
+  background: var(--accent-strong);
+  box-shadow: 0 10px 22px color-mix(in srgb, var(--accent-strong) 30%, transparent);
+  transform: translateY(-1px);
+}
+
+.pick-add:active {
+  transform: translateY(0);
+  box-shadow: 0 3px 8px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+.pick-add:disabled {
+  box-shadow: none;
+  transform: none;
+}
+
+.pick-add-icon {
+  flex: none;
+  width: 1.05rem;
+  height: 1.05rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.25;
+  stroke-linecap: round;
 }
 
 .qty-box-compact {

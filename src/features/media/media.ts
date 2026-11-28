@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, like, notInArray, or, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, like, or, sql, type SQL } from 'drizzle-orm';
 import { activityWrite, commitWrites, quotedLabel, type ActivityActor } from '../activity/log';
 import { optionalImagesBinding } from '../../lib/cloudflare/env';
 import type { AppDb } from '../../lib/db/client';
@@ -20,6 +20,17 @@ import {
 import { clampMediaPage, MEDIA_PAGE_SIZE, type MediaLibraryQuery } from './library';
 import type { MediaItem, MediaUse } from './types';
 import { collectMediaUses, extractMediaKeysFromText } from './uses';
+
+/**
+ * D1 tối đa 100 bound params/câu — không nhét danh sách id lớn vào inArray.
+ * json_each(?) chỉ tốn 1 placeholder (theo hướng dẫn Cloudflare D1).
+ */
+function mediaIdInUsedList(ids: readonly number[], negate = false): SQL {
+  const payload = JSON.stringify(ids);
+  return negate
+    ? sql`${media.id} not in (select value from json_each(${payload}))`
+    : sql`${media.id} in (select value from json_each(${payload}))`;
+}
 
 export async function listMedia(db: AppDb): Promise<MediaItem[]> {
   const rows = await db
@@ -150,11 +161,18 @@ export async function listUsedMediaIds(db: AppDb): Promise<number[]> {
     if (row.description) for (const key of extractMediaKeysFromText(row.description)) embedKeys.add(key);
   }
   if (embedKeys.size > 0) {
-    const keyList = [...embedKeys];
+    // 1 JSON bind × 3 cột — tránh inArray(keyList) vượt 100 params khi bài nhúng nhiều ảnh.
+    const payload = JSON.stringify([...embedKeys]);
     const byKey = await db
       .select({ id: media.id, r2Key: media.r2Key, cardR2Key: media.cardR2Key, thumbR2Key: media.thumbR2Key })
       .from(media)
-      .where(or(inArray(media.r2Key, keyList), inArray(media.cardR2Key, keyList), inArray(media.thumbR2Key, keyList)));
+      .where(
+        or(
+          sql`${media.r2Key} in (select value from json_each(${payload}))`,
+          sql`${media.cardR2Key} in (select value from json_each(${payload}))`,
+          sql`${media.thumbR2Key} in (select value from json_each(${payload}))`,
+        ),
+      );
     for (const row of byKey) used.add(row.id);
   }
 
@@ -233,8 +251,8 @@ export async function queryMediaLibrary(db: AppDb, query: MediaLibraryQuery): Pr
     const match = or(like(media.filename, term), like(media.altText, term));
     if (match) filters.push(match);
   }
-  if (query.usage === 'used' && usedIds) filters.push(inArray(media.id, usedIds));
-  if (query.usage === 'unused' && usedIds && usedIds.length > 0) filters.push(notInArray(media.id, usedIds));
+  if (query.usage === 'used' && usedIds) filters.push(mediaIdInUsedList(usedIds));
+  if (query.usage === 'unused' && usedIds && usedIds.length > 0) filters.push(mediaIdInUsedList(usedIds, true));
   const where = filters.length > 0 ? and(...filters) : undefined;
   const totalRows = await db.select({ value: count() }).from(media).where(where);
   const total = totalRows[0]?.value ?? 0;
