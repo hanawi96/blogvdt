@@ -1,7 +1,8 @@
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, like, lt, ne, or, sql } from 'drizzle-orm';
 import { vnAddDays, vnTodayParts, vnYmd } from '../../lib/datetime';
 import type { AppDb } from '../../lib/db/client';
 import { orderItems, orders } from '../../lib/db/schema';
+import { normalizePhone, orderSearchTerm } from './order';
 
 /** Số ngày chờ sau khi gửi trước khi đủ điều kiện xuất HĐĐT. */
 export const INVOICE_WAIT_DAYS = 10;
@@ -18,6 +19,26 @@ export function isInvoiceTab(value: string | null | undefined): value is Invoice
 
 export function parseInvoiceTab(value: string | null | undefined): InvoiceTab {
   return isInvoiceTab(value) ? value : 'ready';
+}
+
+export function parseInvoiceQuery(value: string | null | undefined): string {
+  return (value ?? '').trim().slice(0, 80);
+}
+
+/** Mã đơn dạng VD20261119-0001 — khớp exact để dùng unique index. */
+const INVOICE_CODE_SEARCH_RE = /^VD\d{8}-\d{4}$/i;
+
+function invoiceSearchWhere(query: string) {
+  const term = orderSearchTerm(query);
+  if (term.phone) {
+    const exact = normalizePhone(term.phone);
+    return exact ? eq(orders.phone, exact) : like(orders.phone, `${term.phone}%`);
+  }
+  if (!term.text) return undefined;
+  const code = term.text.toUpperCase();
+  if (INVOICE_CODE_SEARCH_RE.test(code)) return eq(orders.code, code);
+  const textLike = `%${term.text}%`;
+  return or(like(orders.code, textLike), like(orders.customerName, textLike), like(orders.phone, textLike));
 }
 
 /** Mốc exclusive: shipped_at < mốc này ⇒ đã đủ INVOICE_WAIT_DAYS theo lịch VN. */
@@ -86,14 +107,22 @@ function tabWhere(tab: InvoiceTab, now: number) {
   return and(base, isNull(orders.invoiceExportedAt), lt(orders.shippedAt, eligibleBefore));
 }
 
+/** Số đơn đủ điều kiện xuất HĐĐT (tab Cần xuất) — dùng badge sidebar. */
+export async function countReadyInvoiceOrders(db: AppDb, now = Date.now()): Promise<number> {
+  const rows = await db.select({ value: count() }).from(orders).where(tabWhere('ready', now));
+  return rows[0]?.value ?? 0;
+}
+
 export async function listInvoiceOrders(
   db: AppDb,
-  input: { tab?: InvoiceTab; page?: number; now?: number } = {},
+  input: { tab?: InvoiceTab; page?: number; now?: number; query?: string } = {},
 ): Promise<InvoiceListResult> {
   const tab = input.tab ?? 'ready';
   const now = input.now ?? Date.now();
   const page = Math.max(1, Math.floor(input.page ?? 1));
-  const where = tabWhere(tab, now);
+  const query = parseInvoiceQuery(input.query);
+  const search = query ? invoiceSearchWhere(query) : undefined;
+  const where = search ? and(tabWhere(tab, now), search) : tabWhere(tab, now);
 
   const orderBy =
     tab === 'done'

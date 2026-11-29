@@ -1,15 +1,13 @@
 ---
 import AdminLayout from '../../../layouts/AdminLayout.astro';
+import InvoiceBoard from '../../../components/admin/InvoiceBoard.astro';
 import {
-  INVOICE_EXPORT_MAX,
   listInvoiceOrders,
+  parseInvoiceQuery,
   parseInvoiceTab,
-  type InvoiceTab,
 } from '../../../features/orders/einvoice';
 import { createDb } from '../../../lib/db/client';
 import { getDbBinding } from '../../../lib/cloudflare/env';
-import { formatDateShort, formatTimeHm } from '../../../lib/datetime';
-import { formatVnd } from '../../../lib/money';
 import { routes } from '../../../lib/routes';
 
 export const prerender = false;
@@ -19,59 +17,54 @@ if (!session) return Astro.redirect(routes.adminLogin);
 if (session.role !== 'admin') return Astro.redirect(routes.admin);
 
 const tab = parseInvoiceTab(Astro.url.searchParams.get('tab'));
+const query = parseInvoiceQuery(Astro.url.searchParams.get('q'));
 const page = Math.max(1, Number(Astro.url.searchParams.get('page') || 1) || 1);
 
 let result: Awaited<ReturnType<typeof listInvoiceOrders>> | null = null;
 let loadError = '';
 try {
-  result = await listInvoiceOrders(createDb(getDbBinding()), { tab, page });
+  result = await listInvoiceOrders(createDb(getDbBinding()), { tab, page, query });
 } catch (failure) {
   console.error(JSON.stringify({ event: 'invoice_list_failed', name: failure instanceof Error ? failure.name : 'unknown' }));
   loadError = 'Không tải được danh sách hóa đơn. Thử lại.';
 }
 
-const tabs: { value: InvoiceTab; label: string; count: number }[] = result
-  ? [
-      { value: 'ready', label: 'Cần xuất', count: result.counts.ready },
-      { value: 'waiting', label: 'Chờ đủ ngày', count: result.counts.waiting },
-      { value: 'done', label: 'Đã xuất', count: result.counts.done },
-    ]
-  : [
-      { value: 'ready', label: 'Cần xuất', count: 0 },
-      { value: 'waiting', label: 'Chờ đủ ngày', count: 0 },
-      { value: 'done', label: 'Đã xuất', count: 0 },
-    ];
-
-function tabHref(value: InvoiceTab, pageNum = 1) {
-  const params = new URLSearchParams();
-  if (value !== 'ready') params.set('tab', value);
-  if (pageNum > 1) params.set('page', String(pageNum));
-  const q = params.toString();
-  return q ? `${routes.adminInvoices}?${q}` : routes.adminInvoices;
-}
-
-const canExport = tab === 'ready' || tab === 'done';
-const emptyTitle =
-  tab === 'ready'
+const searching = Boolean(query);
+const emptyTitle = searching
+  ? 'Không tìm thấy đơn'
+  : tab === 'ready'
     ? 'Chưa có đơn cần xuất HĐĐT'
     : tab === 'waiting'
       ? 'Không có đơn đang chờ đủ ngày'
       : 'Chưa xuất hóa đơn nào';
-const emptyText =
-  tab === 'ready'
+const emptyText = searching
+  ? `Không có đơn khớp “${query}” trong tab này. Thử tab khác hoặc đổi từ khóa.`
+  : tab === 'ready'
     ? 'Đơn đã gửi đủ 10 ngày (không gửi bù, chưa xuất) sẽ hiện ở đây để tạo file Excel HĐĐT.'
     : tab === 'waiting'
       ? 'Các đơn đã gửi nhưng chưa đủ 10 ngày sẽ nằm ở tab này cho đến khi đủ điều kiện xuất.'
       : 'Sau khi tải file xuất trong lịch sử, đơn sẽ được đánh dấu đã xuất và hiện ở đây.';
+
+const initialLead = result
+  ? searching
+    ? `${result.total} đơn · tìm “${query}”`
+    : `${result.total} đơn · chờ 10 ngày sau khi gửi`
+  : 'Xuất HĐĐT';
+const initialCanExport = (tab === 'ready' || tab === 'done') && (result?.total ?? 0) > 0;
+const initialExportLabel = tab === 'done' ? 'Tạo lại Excel' : 'Xuất HĐĐT';
 ---
 
 <AdminLayout title="Xuất hóa đơn điện tử">
   <div slot="action" class="order-page-actions">
-    {canExport && result && result.total > 0 ? (
-      <button class="btn btn-primary" type="button" data-invoice-export disabled>
-        {tab === 'done' ? 'Tạo lại Excel' : 'Xuất HĐĐT'}
-      </button>
-    ) : null}
+    <button
+      class="btn btn-primary"
+      type="button"
+      data-invoice-export
+      hidden={!initialCanExport}
+      disabled
+    >
+      {initialExportLabel}
+    </button>
     <button
       class="btn order-export-history-btn"
       type="button"
@@ -83,127 +76,22 @@ const emptyText =
       Lịch sử HĐĐT
     </button>
   </div>
-  <p slot="lead">
-    {result ? `${result.total} đơn · chờ 10 ngày sau khi gửi` : 'Xuất HĐĐT'}
-  </p>
+  <p slot="lead" data-invoice-lead>{initialLead}</p>
 
-  {loadError && <p class="error-text mb-4" role="alert">{loadError}</p>}
   <p class="mb-4 text-primary-strong" role="status" data-admin-flash data-invoice-flash hidden></p>
 
-  <nav class="invoice-tabs" aria-label="Lọc hóa đơn">
-    {tabs.map((item) => (
-      <a
-        class:list={['invoice-tab', `is-${item.value}`, tab === item.value && 'is-current']}
-        href={tabHref(item.value)}
-        aria-current={tab === item.value ? 'page' : undefined}
-      >
-        <span class="invoice-tab-label">{item.label}</span>
-        <span class="invoice-tab-count" aria-label={`${item.count} đơn`}>{item.count}</span>
-      </a>
-    ))}
-  </nav>
-
-  {result && result.total === 0 ? (
-    <section class="cms-empty">
-      <span class="cms-empty-icon" aria-hidden="true">
-        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M7 3h8l4 4v14H7V3z" />
-          <path d="M15 3v5h5M9 12h6M9 16h4" />
-        </svg>
-      </span>
-      <h2 class="cms-empty-title">{emptyTitle}</h2>
-      <p class="cms-empty-text">{emptyText}</p>
-      <ul class="cms-empty-points">
-        <li>Chỉ lấy đơn đã gửi hàng, không gồm đơn gửi bù.</li>
-        <li>Đủ 10 ngày kể từ ngày gửi mới vào tab Cần xuất.</li>
-        <li>Tải file trong lịch sử HĐĐT mới đánh dấu đơn đã xuất.</li>
-      </ul>
-      <a class="btn btn-primary" href={routes.adminOrders}>Về đơn hàng</a>
-    </section>
-  ) : result ? (
-    <>
-      {canExport ? (
-        <form
-          class="invoice-bulk-bar invoice-row"
-          data-invoice-bulk
-          data-csrf={session.csrfToken}
-          data-tab={tab}
-          data-export-url={routes.adminInvoicesExport}
-          data-max={String(INVOICE_EXPORT_MAX)}
-        >
-          <label class="invoice-check invoice-bulk-select-all">
-            <span class="sr-only">Chọn tất cả</span>
-            <input type="checkbox" data-invoice-select-all />
-          </label>
-          <div class="invoice-col-head invoice-bulk-label">Mã đơn hàng</div>
-          <span class="invoice-bulk-pick-label" aria-hidden="true">Chọn tất cả</span>
-          <div class="invoice-col-head">Khách hàng</div>
-          <div class="invoice-col-head">Tổng tiền</div>
-          <div class="invoice-col-head">SP</div>
-          <div class="invoice-col-head">Ngày gửi</div>
-          <div class="invoice-col-head">Trạng thái</div>
-          <span class="error-text invoice-bulk-error" role="alert" data-invoice-error hidden></span>
-        </form>
-      ) : (
-        <div class="invoice-bulk-bar invoice-row" aria-hidden="true">
-          <span class="invoice-check-spacer"></span>
-          <div class="invoice-col-head">Mã đơn hàng</div>
-          <div class="invoice-col-head">Khách hàng</div>
-          <div class="invoice-col-head">Tổng tiền</div>
-          <div class="invoice-col-head">SP</div>
-          <div class="invoice-col-head">Ngày gửi</div>
-          <div class="invoice-col-head">Trạng thái</div>
-        </div>
-      )}
-
-      <div class="invoice-list" data-invoice-list>
-        {result.items.map((order, index) => {
-          const stt = (result.page - 1) * result.pageSize + index + 1;
-          const shippedLabel = `${formatDateShort(order.shippedAt)} ${formatTimeHm(order.shippedAt)}`;
-          return (
-            <article class="invoice-row" data-invoice-row data-order-id={order.id}>
-              {canExport ? (
-                <label class="invoice-check">
-                  <span class="sr-only">Chọn {order.code}</span>
-                  <input type="checkbox" name="ids" value={String(order.id)} data-invoice-check />
-                </label>
-              ) : (
-                <span class="invoice-check-spacer" aria-hidden="true"></span>
-              )}
-              <div class="invoice-code">
-                <a href={routes.adminOrder(order.id)}>{order.code}</a>
-                <span class="invoice-stt">#{stt}</span>
-              </div>
-              <div class="invoice-customer">
-                <strong>{order.customerName}</strong>
-                <span>{order.phone}</span>
-              </div>
-              <div class="invoice-total">{formatVnd(order.totalPrice)}</div>
-              <div class="invoice-items">{order.itemCount} SP</div>
-              <div class="invoice-shipped">{shippedLabel}</div>
-              <div class="invoice-badge">
-                {tab === 'ready' && <span class="invoice-pill is-ready">Chưa xuất</span>}
-                {tab === 'waiting' && <span class="invoice-pill is-wait">Còn {order.daysRemaining} ngày</span>}
-                {tab === 'done' && order.invoiceExportedAt != null && (
-                  <span class="invoice-pill is-done">Đã xuất {formatDateShort(order.invoiceExportedAt)}</span>
-                )}
-              </div>
-            </article>
-          );
-        })}
-      </div>
-
-      {result.pageCount > 1 ? (
-        <nav class="post-pager" aria-label="Phân trang">
-          {result.page > 1 ? <a href={tabHref(tab, result.page - 1)}>Trước</a> : <span>Trước</span>}
-          <span>
-            Trang {result.page}/{result.pageCount}
-          </span>
-          {result.page < result.pageCount ? <a href={tabHref(tab, result.page + 1)}>Sau</a> : <span>Sau</span>}
-        </nav>
-      ) : null}
-    </>
-  ) : null}
+  <div data-invoice-shell>
+    <InvoiceBoard
+      tab={tab}
+      query={query}
+      result={result}
+      loadError={loadError}
+      csrfToken={session.csrfToken}
+      emptyTitle={emptyTitle}
+      emptyText={emptyText}
+      searching={searching}
+    />
+  </div>
 
   <dialog
     id="invoice-export-dialog"
@@ -243,9 +131,15 @@ const emptyText =
 
 <script>
   const EXPORTS = '/admin/invoices/export';
-  const bar = document.querySelector<HTMLFormElement>('[data-invoice-bulk]');
-  const listRoot = document.querySelector('[data-invoice-list]');
+  const PANEL = '/admin/invoices/panel';
+  const LIST = '/admin/invoices';
+  const PANCAKE_EINVOICE_URL = 'https://invoice.pancake.vn/Account/LogOn?ReturnUrl=%2f';
+  const CACHE_MAX = 8;
+
+  const shell = document.querySelector('[data-invoice-shell]');
+  const lead = document.querySelector('[data-invoice-lead]');
   const flash = document.querySelector<HTMLElement>('[data-invoice-flash]');
+  const exportBtn = document.querySelector<HTMLButtonElement>('[data-invoice-export]');
   const exportDialog = document.querySelector('[data-invoice-export-dialog]');
   const exportList = document.querySelector('[data-invoice-export-list]');
   const exportStatus = document.querySelector('[data-invoice-export-status]');
@@ -255,6 +149,15 @@ const emptyText =
   const exportDeleteSelected = document.querySelector('[data-invoice-export-delete-selected]');
   const exportCsrf =
     exportDialog instanceof HTMLElement ? (exportDialog.dataset.csrf ?? '') : '';
+
+  const cache = new Map<string, string>();
+  const inflight = new Map<string, Promise<string>>();
+  let navSeq = 0;
+
+  function boardEl(): HTMLElement | null {
+    const node = shell?.querySelector('[data-invoice-board]');
+    return node instanceof HTMLElement ? node : null;
+  }
 
   function setExportStatus(text: string, tone: 'ok' | 'err' | 'info' = 'info') {
     if (!(exportStatus instanceof HTMLElement)) return;
@@ -339,6 +242,7 @@ const emptyText =
 
   async function downloadExport(id: number, button: HTMLButtonElement) {
     button.disabled = true;
+    const uploadTab = window.open('about:blank', '_blank');
     try {
       const body = new FormData();
       body.set('csrf', exportCsrf);
@@ -346,6 +250,7 @@ const emptyText =
       body.set('id', String(id));
       const response = await fetch(EXPORTS, { method: 'POST', body, credentials: 'same-origin' });
       if (!response.ok) {
+        uploadTab?.close();
         const data = (await response.json().catch(() => null)) as { error?: string } | null;
         setExportStatus(data?.error || 'Không tải được file.', 'err');
         return;
@@ -360,6 +265,10 @@ const emptyText =
       anchor.download = filename;
       anchor.click();
       URL.revokeObjectURL(url);
+      if (uploadTab) {
+        uploadTab.opener = null;
+        uploadTab.location.href = PANCAKE_EINVOICE_URL;
+      }
       const first = response.headers.get('x-invoice-first-download') === '1';
       const marked = Number(response.headers.get('x-invoice-marked-count') || '0');
       await refreshExportHistory();
@@ -374,6 +283,7 @@ const emptyText =
         setExportStatus(`Đã tải lại ${filename}.`, 'ok');
       }
     } catch {
+      uploadTab?.close();
       setExportStatus('Không tải được file.', 'err');
     } finally {
       button.disabled = false;
@@ -449,115 +359,316 @@ const emptyText =
     });
   }
 
-  const exportBtn = document.querySelector<HTMLButtonElement>('[data-invoice-export]');
-  if (bar && listRoot) {
-    const list = listRoot;
-    const csrf = bar.dataset.csrf || '';
-    const tab = bar.dataset.tab || 'ready';
-    const exportUrl = bar.dataset.exportUrl || EXPORTS;
-    const max = Number(bar.dataset.max || 100);
-    const selectAll = bar.querySelector<HTMLInputElement>('[data-invoice-select-all]');
-    const errorEl = bar.querySelector<HTMLElement>('[data-invoice-error]');
+  function checks(board: HTMLElement) {
+    return [...board.querySelectorAll<HTMLInputElement>('[data-invoice-check]')];
+  }
 
-    function checks() {
-      return [...list.querySelectorAll<HTMLInputElement>('[data-invoice-check]')];
+  function selectedIds(board: HTMLElement) {
+    return checks(board)
+      .filter((box) => box.checked)
+      .map((box) => Number(box.value))
+      .filter((id) => Number.isInteger(id) && id > 0);
+  }
+
+  function syncChrome(board: HTMLElement) {
+    if (lead instanceof HTMLElement) lead.textContent = board.dataset.lead || lead.textContent;
+    if (exportBtn) {
+      const show = board.dataset.canExport === '1';
+      exportBtn.hidden = !show;
+      exportBtn.textContent = board.dataset.exportLabel || 'Xuất HĐĐT';
+      exportBtn.disabled = true;
     }
+  }
 
-    function selectedIds() {
-      return checks()
-        .filter((box) => box.checked)
-        .map((box) => Number(box.value))
-        .filter((id) => Number.isInteger(id) && id > 0);
+  function syncBar(board: HTMLElement) {
+    const ids = selectedIds(board);
+    const selectAll = board.querySelector<HTMLInputElement>('[data-invoice-select-all]');
+    const errorEl = board.querySelector<HTMLElement>('[data-invoice-error]');
+    if (exportBtn && board.dataset.canExport === '1') exportBtn.disabled = ids.length === 0;
+    if (selectAll) {
+      const all = checks(board);
+      selectAll.checked = all.length > 0 && all.every((box) => box.checked);
+      selectAll.indeterminate = ids.length > 0 && ids.length < all.length;
     }
-
-    function syncBar() {
-      const ids = selectedIds();
-      if (exportBtn) exportBtn.disabled = ids.length === 0;
-      if (selectAll) {
-        const all = checks();
-        selectAll.checked = all.length > 0 && all.every((box) => box.checked);
-        selectAll.indeterminate = ids.length > 0 && ids.length < all.length;
-      }
-      if (errorEl) {
-        errorEl.hidden = true;
-        errorEl.textContent = '';
-      }
+    if (errorEl) {
+      errorEl.hidden = true;
+      errorEl.textContent = '';
     }
+  }
 
-    function showError(message: string) {
-      if (!errorEl) return;
-      errorEl.hidden = false;
-      errorEl.textContent = message;
+  function showError(board: HTMLElement, message: string) {
+    const errorEl = board.querySelector<HTMLElement>('[data-invoice-error]');
+    if (!errorEl) return;
+    errorEl.hidden = false;
+    errorEl.textContent = message;
+  }
+
+  async function createExport(board: HTMLElement, ids: number[]) {
+    const max = Number(board.dataset.max || 100);
+    const csrf = board.dataset.csrf || '';
+    const tab = board.dataset.tab || 'ready';
+    const exportUrl = board.dataset.exportUrl || EXPORTS;
+    if (ids.length === 0) {
+      showError(board, 'Chọn ít nhất một đơn.');
+      return;
     }
-
-    async function createExport(ids: number[]) {
-      if (ids.length === 0) {
-        showError('Chọn ít nhất một đơn.');
+    if (ids.length > max) {
+      showError(board, `Chọn tối đa ${max} đơn mỗi lần.`);
+      return;
+    }
+    if (exportBtn) exportBtn.disabled = true;
+    const body = new FormData();
+    body.set('csrf', csrf);
+    body.set('intent', 'create');
+    body.set('tab', tab);
+    for (const id of ids) body.append('ids', String(id));
+    try {
+      const res = await fetch(exportUrl, {
+        method: 'POST',
+        body,
+        credentials: 'same-origin',
+        headers: { accept: 'application/json' },
+      });
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+        filename?: string;
+        orderCount?: number;
+      } | null;
+      if (!res.ok || !data?.ok) {
+        showError(board, data?.error || 'Không xuất được.');
+        if (exportBtn) exportBtn.disabled = selectedIds(board).length === 0;
         return;
       }
-      if (ids.length > max) {
-        showError(`Chọn tối đa ${max} đơn mỗi lần.`);
-        return;
+      if (flash) {
+        flash.hidden = false;
+        flash.textContent = `Đã tạo ${data.filename} (${data.orderCount} đơn). Tải xuống trong lịch sử để đánh dấu đã xuất.`;
       }
-      if (exportBtn) exportBtn.disabled = true;
-      const body = new FormData();
-      body.set('csrf', csrf);
-      body.set('intent', 'create');
-      body.set('tab', tab);
-      for (const id of ids) body.append('ids', String(id));
-      try {
-        const res = await fetch(exportUrl, {
-          method: 'POST',
-          body,
-          credentials: 'same-origin',
-          headers: { accept: 'application/json' },
-        });
-        const data = (await res.json().catch(() => null)) as {
-          ok?: boolean;
-          error?: string;
-          filename?: string;
-          orderCount?: number;
-        } | null;
-        if (!res.ok || !data?.ok) {
-          showError(data?.error || 'Không xuất được.');
-          if (exportBtn) exportBtn.disabled = selectedIds().length === 0;
-          return;
+      for (const box of checks(board)) box.checked = false;
+      syncBar(board);
+      cache.clear();
+      await openExportHistory();
+      setExportStatus(`Đã tạo ${data.filename}. Bấm Tải xuống để đánh dấu đã xuất.`, 'ok');
+    } catch {
+      showError(board, 'Không xuất được. Kiểm tra mạng và thử lại.');
+      if (exportBtn) exportBtn.disabled = selectedIds(board).length === 0;
+    }
+  }
+
+  function pageUrl(params: URLSearchParams): string {
+    const text = params.toString();
+    return text ? `${LIST}?${text}` : LIST;
+  }
+
+  function panelUrl(params: URLSearchParams): string {
+    const text = params.toString();
+    return text ? `${PANEL}?${text}` : PANEL;
+  }
+
+  function hrefToParams(href: string): URLSearchParams {
+    try {
+      return new URL(href, location.origin).searchParams;
+    } catch {
+      return new URLSearchParams();
+    }
+  }
+
+  function remember(key: string, html: string) {
+    if (cache.has(key)) cache.delete(key);
+    cache.set(key, html);
+    while (cache.size > CACHE_MAX) {
+      const first = cache.keys().next().value;
+      if (first === undefined) break;
+      cache.delete(first);
+    }
+  }
+
+  async function loadPanel(url: string): Promise<string> {
+    const hit = cache.get(url);
+    if (hit) {
+      cache.delete(url);
+      cache.set(url, hit);
+      return hit;
+    }
+    const pending = inflight.get(url);
+    if (pending) return pending;
+    const request = fetch(url, {
+      credentials: 'same-origin',
+      headers: { accept: 'text/html' },
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`panel ${response.status}`);
+        const html = await response.text();
+        remember(url, html);
+        return html;
+      })
+      .finally(() => {
+        inflight.delete(url);
+      });
+    inflight.set(url, request);
+    return request;
+  }
+
+  /** Đổi tab/UI ngay, rồi mới chờ panel — không đợi fetch xong mới highlight. */
+  function paintOptimistic(params: URLSearchParams) {
+    const board = boardEl();
+    if (!board) return;
+    const tab = params.get('tab') || 'ready';
+    for (const link of board.querySelectorAll('a.invoice-tab')) {
+      if (!(link instanceof HTMLAnchorElement)) continue;
+      const linkTab = hrefToParams(link.getAttribute('href') || '').get('tab') || 'ready';
+      const on = linkTab === tab;
+      link.classList.toggle('is-current', on);
+      if (on) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    }
+    const form = board.querySelector<HTMLFormElement>('[data-invoice-search]');
+    if (form) {
+      let hidden = form.querySelector<HTMLInputElement>('input[name="tab"]');
+      if (tab === 'ready') {
+        hidden?.remove();
+      } else {
+        if (!hidden) {
+          hidden = document.createElement('input');
+          hidden.type = 'hidden';
+          hidden.name = 'tab';
+          form.prepend(hidden);
         }
-        if (flash) {
-          flash.hidden = false;
-          flash.textContent = `Đã tạo ${data.filename} (${data.orderCount} đơn). Tải xuống trong lịch sử để đánh dấu đã xuất.`;
-        }
-        for (const box of checks()) box.checked = false;
-        syncBar();
-        await openExportHistory();
-        setExportStatus(`Đã tạo ${data.filename}. Bấm Tải xuống để đánh dấu đã xuất.`, 'ok');
-      } catch {
-        showError('Không xuất được. Kiểm tra mạng và thử lại.');
-        if (exportBtn) exportBtn.disabled = selectedIds().length === 0;
+        hidden.value = tab;
       }
     }
+    board.dataset.loading = '1';
+    if (lead instanceof HTMLElement) lead.textContent = 'Đang tải…';
+    if (exportBtn) {
+      exportBtn.hidden = true;
+      exportBtn.disabled = true;
+    }
+  }
 
-    selectAll?.addEventListener('change', () => {
-      const on = Boolean(selectAll.checked);
-      for (const box of checks()) box.checked = on;
-      syncBar();
+  async function softNavigate(listHref: string, opts: { push: boolean }) {
+    if (!(shell instanceof HTMLElement)) {
+      location.assign(listHref);
+      return;
+    }
+    const params = hrefToParams(listHref);
+    const targetPanel = panelUrl(params);
+    const seq = ++navSeq;
+    if (opts.push) history.pushState({ invoiceSoft: true }, '', listHref);
+    paintOptimistic(params);
+    try {
+      const html = await loadPanel(targetPanel);
+      if (seq !== navSeq) return;
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const nextBoard = doc.querySelector('[data-invoice-board]');
+      if (!(nextBoard instanceof HTMLElement)) throw new Error('board missing');
+      const current = boardEl();
+      if (current) current.replaceWith(nextBoard);
+      else shell.replaceChildren(nextBoard);
+      syncChrome(nextBoard);
+      syncBar(nextBoard);
+    } catch {
+      location.assign(listHref);
+    }
+  }
+
+  function bindShell() {
+    if (!(shell instanceof HTMLElement)) return;
+
+    shell.addEventListener('click', (event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const link = target.closest('a[data-invoice-soft]');
+      if (link instanceof HTMLAnchorElement && link.href) {
+        event.preventDefault();
+        const next = `${link.pathname}${link.search}`;
+        if (next === `${location.pathname}${location.search}`) return;
+        void softNavigate(next, { push: true });
+      }
     });
-    list.addEventListener('change', (event) => {
-      if ((event.target as HTMLElement).hasAttribute?.('data-invoice-check')) syncBar();
+
+    shell.addEventListener('submit', (event) => {
+      const form = event.target;
+      if (!(form instanceof HTMLFormElement) || !form.hasAttribute('data-invoice-search')) return;
+      event.preventDefault();
+      const data = new FormData(form);
+      const params = new URLSearchParams();
+      const tab = typeof data.get('tab') === 'string' ? String(data.get('tab')) : '';
+      const q = typeof data.get('q') === 'string' ? String(data.get('q')).trim() : '';
+      if (tab && tab !== 'ready') params.set('tab', tab);
+      if (q) params.set('q', q);
+      void softNavigate(pageUrl(params), { push: true });
     });
-    exportBtn?.addEventListener('click', () => {
-      void createExport(selectedIds());
+
+    shell.addEventListener('change', (event) => {
+      const board = boardEl();
+      if (!board) return;
+      const target = event.target;
+      if (!(target instanceof HTMLInputElement)) return;
+      if (target.hasAttribute('data-invoice-select-all')) {
+        const on = target.checked;
+        for (const box of checks(board)) box.checked = on;
+        syncBar(board);
+        return;
+      }
+      if (target.hasAttribute('data-invoice-check')) syncBar(board);
     });
-    syncBar();
+  }
+
+  exportBtn?.addEventListener('click', () => {
+    const board = boardEl();
+    if (!board) return;
+    void createExport(board, selectedIds(board));
+  });
+
+  window.addEventListener('popstate', () => {
+    void softNavigate(`${location.pathname}${location.search}`, { push: false });
+  });
+
+  bindShell();
+  const initial = boardEl();
+  if (initial) {
+    syncChrome(initial);
+    syncBar(initial);
   }
 </script>
 
 <style is:global>
+  .invoice-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+    margin-bottom: 1rem;
+  }
+  .invoice-tabs {
+    margin-bottom: 0;
+  }
+  .invoice-search {
+    flex: 1 1 12rem;
+    margin-left: auto;
+    max-width: 18rem;
+    min-width: min(100%, 12rem);
+  }
+  .invoice-search .field {
+    width: 100%;
+  }
+  @media (max-width: 40rem) {
+    .invoice-search {
+      flex-basis: 100%;
+      max-width: none;
+      margin-left: 0;
+    }
+  }
+  [data-invoice-board][data-loading='1'] > :not(.invoice-toolbar) {
+    opacity: 0.45;
+    pointer-events: none;
+  }
   .invoice-tabs {
     display: flex;
     flex-wrap: wrap;
     gap: 0.75rem 1rem;
-    margin-bottom: 1rem;
+    min-width: 0;
   }
   .invoice-tab {
     position: relative;

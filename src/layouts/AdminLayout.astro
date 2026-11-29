@@ -4,6 +4,9 @@ import AdminNavIcon from '../components/admin/AdminNavIcon.astro';
 import ConfirmDialog from '../components/admin/ConfirmDialog.astro';
 import { ROLE_LABELS } from '../features/auth/access';
 import { userInitials } from '../features/auth/users';
+import { countReadyInvoiceOrders } from '../features/orders/einvoice';
+import { getDbBinding } from '../lib/cloudflare/env';
+import { createDb } from '../lib/db/client';
 import { routes } from '../lib/routes';
 
 interface Props {
@@ -38,7 +41,22 @@ const { title } = Astro.props;
 const session = Astro.locals.adminSession;
 const path = Astro.url.pathname;
 const isAdmin = session?.role === 'admin';
-type NavItem = { href: string; label: string; icon: NavIcon };
+
+let invoiceReadyCount = 0;
+if (isAdmin) {
+  try {
+    invoiceReadyCount = await countReadyInvoiceOrders(createDb(getDbBinding()));
+  } catch (failure) {
+    console.error(
+      JSON.stringify({
+        event: 'admin_nav_invoice_ready_count_failed',
+        name: failure instanceof Error ? failure.name : 'unknown',
+      }),
+    );
+  }
+}
+
+type NavItem = { href: string; label: string; icon: NavIcon; badge?: number };
 const items: NavItem[] = [
   { href: routes.admin, label: 'Tổng quan', icon: 'overview' },
   { href: routes.adminPosts, label: 'Bài viết', icon: 'posts' },
@@ -54,7 +72,12 @@ const items: NavItem[] = [
         { href: routes.adminDiscounts, label: 'Mã giảm giá', icon: 'discounts' as const },
         { href: routes.adminHomeCollections, label: 'Trang chủ SP', icon: 'products' as const },
         { href: routes.adminOrders, label: 'Đơn hàng', icon: 'orders' as const },
-        { href: routes.adminInvoices, label: 'Hóa đơn', icon: 'invoices' as const },
+        {
+          href: routes.adminInvoices,
+          label: 'Hóa đơn',
+          icon: 'invoices' as const,
+          ...(invoiceReadyCount > 0 ? { badge: invoiceReadyCount } : {}),
+        },
         { href: routes.adminCustomers, label: 'Khách hàng', icon: 'customers' as const },
       ]
     : []),
@@ -76,6 +99,14 @@ const systemItems: NavItem[] = isAdmin
 function current(href: string): boolean {
   if (href === routes.admin) return path === href;
   return path === href || path.startsWith(`${href}/`);
+}
+
+function navLabel(item: NavItem): string {
+  return item.badge ? `${item.label}, ${item.badge} đơn cần xuất` : item.label;
+}
+
+function badgeText(count: number): string {
+  return count > 99 ? '99+' : String(count);
 }
 
 const systemOpen = systemItems.some((item) => current(item.href));
@@ -139,13 +170,16 @@ const systemOpen = systemItems.some((item) => current(item.href));
               {items.map((item) => (
                 <a
                   href={item.href}
-                  title={item.label}
-                  aria-label={item.label}
+                  title={navLabel(item)}
+                  aria-label={navLabel(item)}
                   aria-current={current(item.href) ? 'page' : undefined}
-                  class:list={[current(item.href) && 'is-current']}
+                  class:list={[current(item.href) && 'is-current', item.badge && 'has-badge']}
                 >
                   <AdminNavIcon name={item.icon} />
                   <span class="admin-nav-label">{item.label}</span>
+                  {item.badge ? (
+                    <span class="admin-nav-badge" aria-hidden="true">{badgeText(item.badge)}</span>
+                  ) : null}
                 </a>
               ))}
               {systemItems.length > 0 && (
@@ -226,11 +260,15 @@ const systemOpen = systemItems.some((item) => current(item.href));
               {items.map((item) => (
                 <a
                   href={item.href}
+                  aria-label={navLabel(item)}
                   aria-current={current(item.href) ? 'page' : undefined}
-                  class:list={[current(item.href) && 'is-current']}
+                  class:list={[current(item.href) && 'is-current', item.badge && 'has-badge']}
                 >
                   <AdminNavIcon name={item.icon} />
                   <span class="admin-nav-label">{item.label}</span>
+                  {item.badge ? (
+                    <span class="admin-nav-badge" aria-hidden="true">{badgeText(item.badge)}</span>
+                  ) : null}
                 </a>
               ))}
               {systemItems.length > 0 && (

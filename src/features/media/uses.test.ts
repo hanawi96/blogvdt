@@ -76,4 +76,24 @@ describe('nơi dùng ảnh', () => {
     });
     expect(uses['6']).toEqual([{ href: '/admin/categories', label: 'Cách chọn vòng' }]);
   });
+
+  it('khớp cả key card/thumb khi bài nhúng bản card', () => {
+    const uses = collectMediaUses({
+      media: [{ id: 9, key: 'original/2026/11/a.webp', cardKey: 'card/2026/11/a.webp', thumbKey: 'thumb/2026/11/a.webp' }],
+      posts: [
+        {
+          id: 1,
+          title: 'Bài nhúng card',
+          coverMediaId: null,
+          contentJson: '{"src":"/media/card/2026/11/a.webp"}',
+        },
+      ],
+      products: [],
+      album: [],
+      logoId: '',
+      faviconId: '',
+      ogImageId: '',
+    });
+    expect(uses['9']).toEqual([{ href: '/admin/posts/1', label: 'Bài nhúng card' }]);
+  });
 });

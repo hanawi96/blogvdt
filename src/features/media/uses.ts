@@ -1,7 +1,7 @@
 import { routes } from '../../lib/routes';
 import type { MediaUse } from './types';
 
-type MediaKey = { id: number; key: string };
+type MediaKey = { id: number; key: string; cardKey?: string | null; thumbKey?: string | null };
 type PostUse = { id: number; title: string; coverMediaId: number | null; contentJson: string };
 type ProductUse = { id: number; name: string; coverMediaId: number | null };
 type AlbumUse = { mediaId: number; productId: number; productName: string };
@@ -45,9 +45,12 @@ export function collectMediaUses(input: {
 
   const keyToIds = new Map<string, number[]>();
   for (const item of input.media) {
-    const list = keyToIds.get(item.key) ?? [];
-    list.push(item.id);
-    keyToIds.set(item.key, list);
+    for (const key of [item.key, item.cardKey, item.thumbKey]) {
+      if (!key) continue;
+      const list = keyToIds.get(key) ?? [];
+      list.push(item.id);
+      keyToIds.set(key, list);
+    }
   }
   const addByKey = (key: string, use: MediaUse) => {
     for (const id of keyToIds.get(key) ?? []) add(id, use);

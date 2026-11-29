@@ -26,6 +26,7 @@ export const routes = {
   adminOrderChatPhonePending: '/admin/orders/chat-phone-pending',
   adminOrderPhoneSavedStatus: '/admin/orders/phone-saved-status',
   adminInvoices: '/admin/invoices',
+  adminInvoicesPanel: '/admin/invoices/panel',
   adminInvoicesExport: '/admin/invoices/export',
   adminCustomers: '/admin/customers',
   adminMaterials: '/admin/materials',

@@ -55,7 +55,6 @@
   }
 
   const initialItems = untrack(() => items.map(normalizeItem));
-  const initialPreview = untrack(() => (manage ? initialItems[0] ?? null : null));
 
   // Picker: không hydrate cả thư viện — lưới chỉ sau loadPage (24/trang). Manage: SSR đã phân trang.
   let library = $state<MediaItem[]>(untrack(() => (manage ? initialItems : [])));
@@ -70,10 +69,15 @@
   let replacing = $state(false);
   let backfilling = $state(false);
   let confirmDeleteId = $state<number | null>(null);
+  /** Chọn nhiều trên trang quản lý (Ctrl/⌘+click). */
+  let manageSelected = $state<number[]>([]);
+  let confirmBulkDelete = $state(false);
+  let bulkNotice = $state('');
   let loadError = $state('');
   let progress = $state('');
   let backfillStatus = $state('');
-  let altDraft = $state(initialPreview?.alt ?? '');
+  const MANAGE_BULK_MAX = 50;
+  let altDraft = $state('');
   let altStatus = $state('');
   /** Mở rộng danh sách nơi dùng (mặc định chỉ hiện vài dòng). */
   let usesExpanded = $state(false);
@@ -89,7 +93,8 @@
   let draft = $state<string[]>([]);
   let showing = $state(false);
   let query = $state('');
-  let previewId = $state<number | null>(initialPreview?.id ?? null);
+  /** Manage: không tự chọn ảnh đầu khi vào trang. */
+  let previewId = $state<number | null>(null);
   let message = $state('');
   let busy = $state(false);
   let hot = $state(false);
@@ -126,6 +131,28 @@
   const manageEmpty = $derived(
     manage && library.length === 0 && libraryTotal === 0 && listQuery.trim() === '' && listUsage === 'all' && listSort === 'newest',
   );
+  /** Có bộ lọc (tìm/usage) nhưng 0 ảnh — khác empty thư viện trống. */
+  const manageFilterEmpty = $derived(
+    manage && !loading && libraryTotal === 0 && (listQuery.trim() !== '' || listUsage !== 'all'),
+  );
+  const manageFilterEmptyTitle = $derived(
+    listUsage === 'unused'
+      ? 'Không có ảnh chưa dùng'
+      : listUsage === 'used'
+        ? 'Không có ảnh đang dùng'
+        : listQuery.trim()
+          ? 'Không tìm thấy ảnh phù hợp'
+          : 'Không có ảnh trong bộ lọc này',
+  );
+  const manageFilterEmptyText = $derived(
+    listQuery.trim()
+      ? `Không có ảnh khớp “${listQuery.trim()}”${listUsage !== 'all' ? (listUsage === 'used' ? ' trong nhóm đang dùng' : ' trong nhóm chưa dùng') : ''}. Thử đổi từ khóa hoặc xóa bộ lọc.`
+      : listUsage === 'unused'
+        ? 'Mọi ảnh trong thư viện đều đang được gắn ở đâu đó — hoặc thư viện chưa có ảnh nào.'
+        : listUsage === 'used'
+          ? 'Chưa có ảnh nào được gắn vào bài viết, sản phẩm hay cài đặt.'
+          : 'Thử đổi bộ lọc để xem lại thư viện.',
+  );
   const chosenItems = $derived(
     chosen
       .map((id) => library.find((item) => String(item.id) === id) ?? seedById.get(Number(id)) ?? null)
@@ -158,13 +185,20 @@
       if (target && target.closest('.media-cell-menu')) return;
       menuFor = null;
     };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!manage || event.key !== 'Escape') return;
+      if (manageSelected.length === 0 && !confirmBulkDelete) return;
+      clearManageSelection();
+    };
     window.addEventListener('media-uploaded', onAdd);
     window.addEventListener('media-alt', onAlt);
     window.addEventListener('click', onDocClick);
+    window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('media-uploaded', onAdd);
       window.removeEventListener('media-alt', onAlt);
       window.removeEventListener('click', onDocClick);
+      window.removeEventListener('keydown', onKeyDown);
     };
   });
 
@@ -194,6 +228,20 @@
 
   function rememberPreview(itemsOnPage: MediaItem[]) {
     const current = itemsOnPage.find((item) => item.id === previewId);
+    if (manage) {
+      // Trang thư viện: giữ ảnh đang xem nếu còn; không tự chọn ảnh đầu.
+      if (current) {
+        altDraft = current.alt ?? '';
+        return;
+      }
+      if (previewId != null && !seedById.has(previewId)) {
+        usesExpanded = false;
+        previewId = null;
+        altDraft = '';
+        altStatus = '';
+      }
+      return;
+    }
     const next = current ?? itemsOnPage[0] ?? null;
     const nextId = next?.id ?? null;
     if (nextId !== previewId) usesExpanded = false;
@@ -207,9 +255,28 @@
     filterTimer = window.setTimeout(() => void loadPage(1), 300);
   }
 
+  function clearManageSelection() {
+    manageSelected = [];
+    confirmBulkDelete = false;
+  }
+
+  function setBulkNotice(text: string) {
+    bulkNotice = text;
+    message = '';
+  }
+
+  function clearLibraryFilters() {
+    listQuery = '';
+    listUsage = 'all';
+    listSort = 'newest';
+    void loadPage(1);
+  }
+
   async function loadPage(nextPage: number) {
     loading = true;
     loadError = '';
+    bulkNotice = '';
+    if (manage) clearManageSelection();
     const url = new URL(routes.adminMedia, window.location.origin);
     if (listQuery.trim()) url.searchParams.set('q', listQuery.trim());
     if (listUsage !== 'all') url.searchParams.set('usage', listUsage);
@@ -263,15 +330,31 @@
     });
   }
 
-  function chooseTile(item: MediaItem) {
+  function chooseTile(item: MediaItem, event?: MouseEvent) {
     if (item.id !== previewId) usesExpanded = false;
     previewId = item.id;
     confirmDeleteId = null;
+    confirmBulkDelete = false;
     if (manage) {
       altDraft = item.alt;
       altStatus = '';
+      const multi = Boolean(event && (event.ctrlKey || event.metaKey));
+      if (multi) {
+        event?.preventDefault();
+        bulkNotice = '';
+        if (manageSelected.includes(item.id)) {
+          manageSelected = manageSelected.filter((id) => id !== item.id);
+        } else if (manageSelected.length >= MANAGE_BULK_MAX) {
+          message = `Tối đa ${MANAGE_BULK_MAX} ảnh mỗi lần chọn.`;
+        } else {
+          message = '';
+          manageSelected = [...manageSelected, item.id];
+        }
+      } else {
+        manageSelected = [];
+      }
+      return;
     }
-    if (manage) return;
     const id = String(item.id);
     if (!multiple) {
       draft = [id];
@@ -287,6 +370,56 @@
     }
     message = '';
     draft = [...draft, id];
+  }
+
+  const manageSelectedItems = $derived(
+    manageSelected
+      .map((id) => library.find((item) => item.id === id) ?? seedById.get(id) ?? null)
+      .filter((item): item is MediaItem => !!item),
+  );
+  const manageSelectedUnused = $derived(manageSelectedItems.filter((item) => usesOf(item).length === 0));
+  const manageSelectedInUse = $derived(manageSelectedItems.length - manageSelectedUnused.length);
+
+  async function removeManageSelected() {
+    if (!manage || deleting || manageSelectedUnused.length === 0) return;
+    deleting = true;
+    message = '';
+    bulkNotice = '';
+    let deleted = 0;
+    let failed = 0;
+    const skipped = manageSelectedInUse;
+    const toDelete = [...manageSelectedUnused];
+    try {
+      for (const item of toDelete) {
+        const body = new FormData();
+        body.set('csrf', csrf);
+        const response = await fetch(routes.adminMediaDelete(item.id), {
+          method: 'POST',
+          headers: { accept: 'application/json' },
+          body,
+        });
+        const payload = (await response.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+        if (!response.ok || !payload?.ok) {
+          failed += 1;
+          continue;
+        }
+        deleted += 1;
+        library = library.filter((entry) => entry.id !== item.id);
+        libraryTotal = Math.max(0, libraryTotal - 1);
+        seedById.delete(item.id);
+        if (previewId === item.id) previewId = null;
+      }
+      const parts = [`Đã xóa ${deleted} ảnh.`];
+      if (skipped > 0) parts.push(`Bỏ qua ${skipped} ảnh đang dùng.`);
+      if (failed > 0) parts.push(`${failed} ảnh xóa lỗi.`);
+      setBulkNotice(parts.join(' '));
+      clearManageSelection();
+      if (library.length === 0 && libraryTotal > 0) await loadPage(Math.max(1, libraryPage - 1));
+    } catch {
+      message = 'Không kết nối được. Thử lại.';
+    } finally {
+      deleting = false;
+    }
   }
 
   function confirm() {
@@ -495,8 +628,10 @@
       }
       library = library.filter((entry) => entry.id !== item.id);
       libraryTotal = Math.max(0, libraryTotal - 1);
+      manageSelected = manageSelected.filter((id) => id !== item.id);
       if (previewId === item.id) previewId = null;
       confirmDeleteId = null;
+      bulkNotice = '';
     } catch {
       message = 'Không kết nối được. Thử lại.';
     } finally {
@@ -712,28 +847,86 @@
             <button class="media-backfill-link" type="button" disabled={backfilling || busy} onclick={() => void runBackfill()}>
               {backfilling ? 'Đang tạo card/thumb…' : 'Tạo card/thumb còn thiếu'}
             </button>
+            <span class="media-bulk-hint">Giữ Ctrl (⌘ trên Mac) + click để chọn nhiều ảnh</span>
           </div>
+          {#if manageSelected.length > 0}
+            <div class="media-bulk-bar" role="region" aria-label="Thao tác ảnh đã chọn">
+              <span class="media-bulk-count">Đã chọn {manageSelected.length} ảnh{#if manageSelectedInUse > 0} · {manageSelectedInUse} đang dùng{/if}</span>
+              <div class="media-bulk-actions">
+                <button class="btn" type="button" disabled={deleting} onclick={() => clearManageSelection()}>Bỏ chọn</button>
+                <button
+                  class="btn btn-accent"
+                  type="button"
+                  disabled={deleting || manageSelectedUnused.length === 0}
+                  title={manageSelectedUnused.length === 0 ? 'Không có ảnh chưa dùng để xóa.' : `Xóa ${manageSelectedUnused.length} ảnh chưa dùng`}
+                  onclick={() => (confirmBulkDelete = true)}
+                >
+                  Xóa chưa dùng ({manageSelectedUnused.length})
+                </button>
+              </div>
+              {#if confirmBulkDelete}
+                <div class="media-delete-confirm media-bulk-confirm">
+                  <p class="media-meta">
+                    Xóa {manageSelectedUnused.length} ảnh chưa dùng?
+                    {#if manageSelectedInUse > 0} {manageSelectedInUse} ảnh đang dùng sẽ bỏ qua.{/if}
+                    Không khôi phục được.
+                  </p>
+                  <div class="media-delete-actions">
+                    <button class="btn" type="button" disabled={deleting} onclick={() => (confirmBulkDelete = false)}>Hủy</button>
+                    <button class="btn btn-accent" type="button" disabled={deleting} onclick={() => void removeManageSelected()}>
+                      {deleting ? 'Đang xóa...' : 'Xác nhận xóa'}
+                    </button>
+                  </div>
+                </div>
+              {/if}
+            </div>
+          {/if}
           {#if progress}<p class="media-meta" role="status">{progress}</p>{/if}
           {#if backfillStatus}<p class="media-meta" role="status">{backfillStatus}</p>{/if}
+          {#if bulkNotice}<p class="media-meta" role="status">{bulkNotice}</p>{/if}
           {#if message}<p class="error-text" role="alert">{message}</p>{/if}
           {#if loadError}<p class="error-text" role="alert">{loadError}</p>{/if}
-          {@render grid(true)}
-          <div class="media-pages">
-            <span class="media-pages-count">Hiển thị {rangeFrom}–{rangeTo} trong {libraryTotal} ảnh</span>
-            <div class="media-pages-nav">
-              <button class="media-page-arrow" type="button" aria-label="Trang trước" disabled={libraryPage <= 1 || loading} onclick={() => void loadPage(libraryPage - 1)}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
-              </button>
-              {#each pageWindow as pageNumber (pageNumber)}
-                <button class="media-page-num" type="button" aria-current={pageNumber === libraryPage ? 'page' : undefined} aria-pressed={pageNumber === libraryPage} disabled={loading} onclick={() => void loadPage(pageNumber)}>{pageNumber}</button>
-              {/each}
-              <button class="media-page-arrow" type="button" aria-label="Trang sau" disabled={libraryPage >= pageCount || loading} onclick={() => void loadPage(libraryPage + 1)}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
-              </button>
-            </div>
-          </div>
+          {#if manageFilterEmpty}
+            <section class="media-filter-empty" aria-live="polite">
+              <div class="media-filter-empty-art" aria-hidden="true">
+                <span class="media-filter-empty-frame">
+                  <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="5" width="18" height="14" rx="2" />
+                    <circle cx="9" cy="10" r="1.5" />
+                    <path d="m21 16-4.5-4.5L9 19" />
+                    <path d="M7 19h.01" opacity="0.35" />
+                  </svg>
+                </span>
+                <span class="media-filter-empty-dust"></span>
+                <span class="media-filter-empty-dust is-late"></span>
+              </div>
+              <h2 class="media-filter-empty-title">{manageFilterEmptyTitle}</h2>
+              <p class="media-filter-empty-text">{manageFilterEmptyText}</p>
+              <button class="btn btn-primary" type="button" onclick={() => clearLibraryFilters()}>Xóa bộ lọc</button>
+            </section>
+          {:else}
+            {@render grid(true)}
+            {#if libraryTotal > 0}
+              <div class="media-pages">
+                <span class="media-pages-count">Hiển thị {rangeFrom}–{rangeTo} trong {libraryTotal} ảnh</span>
+                <div class="media-pages-nav">
+                  <button class="media-page-arrow" type="button" aria-label="Trang trước" disabled={libraryPage <= 1 || loading} onclick={() => void loadPage(libraryPage - 1)}>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+                  </button>
+                  {#each pageWindow as pageNumber (pageNumber)}
+                    <button class="media-page-num" type="button" aria-current={pageNumber === libraryPage ? 'page' : undefined} aria-pressed={pageNumber === libraryPage} disabled={loading} onclick={() => void loadPage(pageNumber)}>{pageNumber}</button>
+                  {/each}
+                  <button class="media-page-arrow" type="button" aria-label="Trang sau" disabled={libraryPage >= pageCount || loading} onclick={() => void loadPage(libraryPage + 1)}>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+                  </button>
+                </div>
+              </div>
+            {/if}
+          {/if}
         </div>
-        {@render previewPane()}
+        {#if !manageFilterEmpty}
+          {@render previewPane()}
+        {/if}
       </div>
     {/if}
   </div>
@@ -823,10 +1016,22 @@
         <p class="media-meta">{chosen.length}/{max} ảnh</p>
       {:else if chosenItems[0]}
         <div class="media-picked">
-          <img src={tileSrc(chosenItems[0])} alt={alt || chosenItems[0].filename} />
-          <div class="media-picked-actions">
-            <button type="button" onclick={openDialog}>Đổi ảnh</button>
-            <button type="button" onclick={clearChoice}>Bỏ ảnh</button>
+          <div class="media-picked-card">
+            <div class="media-picked-frame">
+              <img src={tileSrc(chosenItems[0])} alt={alt || chosenItems[0].filename} />
+            </div>
+            <div class="media-picked-actions">
+              <button type="button" aria-label="Đổi ảnh" title="Đổi ảnh" onclick={openDialog}>
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" width="20" height="20" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99"></path>
+                </svg>
+              </button>
+              <button type="button" aria-label="Bỏ ảnh" title="Bỏ ảnh" onclick={clearChoice}>
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" width="20" height="20" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0"></path>
+                </svg>
+              </button>
+            </div>
           </div>
         </div>
         {#if editAlt}
@@ -937,12 +1142,14 @@
 {/snippet}
 
 {#snippet previewPane()}
+  <div class="media-preview-slot" class:is-open={Boolean(preview)} aria-hidden={!preview}>
+  <div class="media-preview-slot-inner">
   <aside class="media-preview" class:media-preview-card={manage}>
     {#if preview}
       {#if manage}
         {@const inUse = usesOf(preview).length > 0}
         <div class="media-preview-figure">
-          <img src={previewSrc(preview)} alt={preview.alt || preview.filename} />
+          <img src={previewSrc(preview)} alt={preview.alt || preview.filename} width={preview.width || 800} height={preview.height || 800} decoding="async" />
           <button class="media-zoom-btn" type="button" aria-label="Xem ảnh gốc" title="Xem ảnh gốc" onclick={() => preview && openOriginalViewer(preview)}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M8 3H5a2 2 0 0 0-2 2v3" />
@@ -1036,27 +1243,29 @@
         <p class="media-meta">{meta(preview)}</p>
         <button class="btn" type="button" onclick={() => preview && void copyPath(preview.url)}>{copied === preview.url ? 'Đã copy' : 'Copy đường dẫn'}</button>
       {/if}
-    {:else}
-      <p class="media-meta">Chọn một ảnh để xem trước.</p>
     {/if}
   </aside>
+  </div>
+  </div>
 {/snippet}
 
 {#snippet grid(showUses: boolean)}
   {#if loading && visible.length === 0}
     <p class="media-meta">Đang tải thư viện...</p>
   {:else if visible.length === 0}
-    <p class="media-meta">{manage && (listQuery || listUsage !== 'all') ? 'Không thấy ảnh phù hợp.' : library.length === 0 ? 'Chưa có ảnh.' : 'Không thấy ảnh phù hợp.'}</p>
+    <p class="media-meta">{library.length === 0 ? 'Chưa có ảnh.' : 'Không thấy ảnh phù hợp.'}</p>
   {:else}
     <ul class="media-grid" class:media-grid-list={showUses && viewMode === 'list'}>
       {#each visible as item (item.id)}
-        {@const selectedTile = marked(item.id) || previewId === item.id}
+        {@const multiSelected = manage && manageSelected.includes(item.id)}
+        {@const previewOnly = manage ? manageSelected.length === 0 && previewId === item.id : previewId === item.id}
+        {@const selectedTile = multiSelected || marked(item.id) || previewOnly}
         {@const usedTile = usesOf(item).length > 0}
         <li class="media-cell">
-          <button class="media-tile" type="button" aria-pressed={selectedTile} onclick={() => chooseTile(item)}>
+          <button class="media-tile" type="button" aria-pressed={selectedTile} onclick={(event) => chooseTile(item, event)}>
             <span class="media-thumb">
               <img src={tileSrc(item)} alt="" width="800" height="800" loading="lazy" />
-              {#if showUses && selectedTile}
+              {#if showUses && (multiSelected || (!manage && selectedTile) || previewOnly)}
                 <span class="media-check" aria-hidden="true">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
                 </span>
@@ -1096,3 +1305,42 @@
     </ul>
   {/if}
 {/snippet}
+
+<style>
+  .media-picked {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    min-width: 0;
+  }
+  .media-picked-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+    width: fit-content;
+    max-width: 100%;
+  }
+  .media-picked-frame {
+    max-width: min(100%, 20rem);
+    overflow: hidden;
+    border-radius: 0.75rem;
+    background: var(--color-canvas, #faf7f2);
+    line-height: 0;
+  }
+  .media-picked-frame :global(img) {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: 16rem;
+    object-fit: contain;
+    border-radius: 0.75rem;
+  }
+  .media-picked-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 0.35rem;
+  }
+</style>

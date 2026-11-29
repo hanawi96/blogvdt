@@ -1,0 +1,210 @@
+---
+import {
+  INVOICE_EXPORT_MAX,
+  type InvoiceListResult,
+  type InvoiceTab,
+} from '../../features/orders/einvoice';
+import { formatDateShort, formatTimeHm } from '../../lib/datetime';
+import { formatVnd } from '../../lib/money';
+import { routes } from '../../lib/routes';
+
+interface Props {
+  tab: InvoiceTab;
+  query: string;
+  result: InvoiceListResult | null;
+  loadError: string;
+  csrfToken: string;
+  emptyTitle: string;
+  emptyText: string;
+  searching: boolean;
+}
+
+const { tab, query, result, loadError, csrfToken, emptyTitle, emptyText, searching } = Astro.props;
+
+const tabs: { value: InvoiceTab; label: string; count: number }[] = result
+  ? [
+      { value: 'ready', label: 'Cần xuất', count: result.counts.ready },
+      { value: 'waiting', label: 'Chờ đủ ngày', count: result.counts.waiting },
+      { value: 'done', label: 'Đã xuất', count: result.counts.done },
+    ]
+  : [
+      { value: 'ready', label: 'Cần xuất', count: 0 },
+      { value: 'waiting', label: 'Chờ đủ ngày', count: 0 },
+      { value: 'done', label: 'Đã xuất', count: 0 },
+    ];
+
+function tabHref(value: InvoiceTab, pageNum = 1) {
+  const params = new URLSearchParams();
+  if (value !== 'ready') params.set('tab', value);
+  if (query) params.set('q', query);
+  if (pageNum > 1) params.set('page', String(pageNum));
+  const q = params.toString();
+  return q ? `${routes.adminInvoices}?${q}` : routes.adminInvoices;
+}
+
+const canExport = tab === 'ready' || tab === 'done';
+const total = result?.total ?? 0;
+const lead = result
+  ? searching
+    ? `${total} đơn · tìm “${query}”`
+    : `${total} đơn · chờ 10 ngày sau khi gửi`
+  : 'Xuất HĐĐT';
+const exportLabel = tab === 'done' ? 'Tạo lại Excel' : 'Xuất HĐĐT';
+const showExport = canExport && total > 0;
+---
+
+<div
+  data-invoice-board
+  data-tab={tab}
+  data-lead={lead}
+  data-can-export={showExport ? '1' : '0'}
+  data-export-label={exportLabel}
+  data-csrf={csrfToken}
+  data-export-url={routes.adminInvoicesExport}
+  data-max={String(INVOICE_EXPORT_MAX)}
+>
+  {loadError && <p class="error-text mb-4" role="alert">{loadError}</p>}
+
+  <div class="invoice-toolbar">
+    <nav class="invoice-tabs" aria-label="Lọc hóa đơn">
+      {tabs.map((item) => (
+        <a
+          class:list={['invoice-tab', `is-${item.value}`, tab === item.value && 'is-current']}
+          href={tabHref(item.value)}
+          data-invoice-soft
+          aria-current={tab === item.value ? 'page' : undefined}
+        >
+          <span class="invoice-tab-label">{item.label}</span>
+          <span class="invoice-tab-count" aria-label={`${item.count} đơn`}>{item.count}</span>
+        </a>
+      ))}
+    </nav>
+    <form class="invoice-search" method="get" action={routes.adminInvoices} role="search" data-invoice-search>
+      {tab !== 'ready' ? <input type="hidden" name="tab" value={tab} /> : null}
+      <label class="sr-only" for="invoice-query">Tìm đơn theo mã, SĐT hoặc tên khách</label>
+      <input
+        id="invoice-query"
+        class="field"
+        type="search"
+        name="q"
+        value={query}
+        placeholder="Mã đơn, SĐT, tên khách"
+        maxlength="80"
+        enterkeyhint="search"
+      />
+    </form>
+  </div>
+
+  {result && result.total === 0 ? (
+    <section class="cms-empty">
+      <span class="cms-empty-icon" aria-hidden="true">
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M7 3h8l4 4v14H7V3z" />
+          <path d="M15 3v5h5M9 12h6M9 16h4" />
+        </svg>
+      </span>
+      <h2 class="cms-empty-title">{emptyTitle}</h2>
+      <p class="cms-empty-text">{emptyText}</p>
+      {searching ? (
+        <a class="btn btn-primary" href={tabHref(tab)} data-invoice-soft>Xóa tìm kiếm</a>
+      ) : (
+        <>
+          <ul class="cms-empty-points">
+            <li>Chỉ lấy đơn đã gửi hàng, không gồm đơn gửi bù.</li>
+            <li>Đủ 10 ngày kể từ ngày gửi mới vào tab Cần xuất.</li>
+            <li>Tải file trong lịch sử HĐĐT mới đánh dấu đơn đã xuất.</li>
+          </ul>
+          <a class="btn btn-primary" href={routes.adminOrders}>Về đơn hàng</a>
+        </>
+      )}
+    </section>
+  ) : result ? (
+    <>
+      {canExport ? (
+        <form class="invoice-bulk-bar invoice-row" data-invoice-bulk>
+          <label class="invoice-check invoice-bulk-select-all">
+            <span class="sr-only">Chọn tất cả</span>
+            <input type="checkbox" data-invoice-select-all />
+          </label>
+          <div class="invoice-col-head invoice-bulk-label">Mã đơn hàng</div>
+          <span class="invoice-bulk-pick-label" aria-hidden="true">Chọn tất cả</span>
+          <div class="invoice-col-head">Khách hàng</div>
+          <div class="invoice-col-head">Tổng tiền</div>
+          <div class="invoice-col-head">SP</div>
+          <div class="invoice-col-head">Ngày gửi</div>
+          <div class="invoice-col-head">Trạng thái</div>
+          <span class="error-text invoice-bulk-error" role="alert" data-invoice-error hidden></span>
+        </form>
+      ) : (
+        <div class="invoice-bulk-bar invoice-row" aria-hidden="true">
+          <span class="invoice-check-spacer"></span>
+          <div class="invoice-col-head">Mã đơn hàng</div>
+          <div class="invoice-col-head">Khách hàng</div>
+          <div class="invoice-col-head">Tổng tiền</div>
+          <div class="invoice-col-head">SP</div>
+          <div class="invoice-col-head">Ngày gửi</div>
+          <div class="invoice-col-head">Trạng thái</div>
+        </div>
+      )}
+
+      <div class="invoice-list" data-invoice-list>
+        {result.items.map((order, index) => {
+          const stt = (result.page - 1) * result.pageSize + index + 1;
+          const shippedLabel = `${formatDateShort(order.shippedAt)} ${formatTimeHm(order.shippedAt)}`;
+          return (
+            <article class="invoice-row" data-invoice-row data-order-id={order.id}>
+              {canExport ? (
+                <label class="invoice-check">
+                  <span class="sr-only">Chọn {order.code}</span>
+                  <input type="checkbox" name="ids" value={String(order.id)} data-invoice-check />
+                </label>
+              ) : (
+                <span class="invoice-check-spacer" aria-hidden="true"></span>
+              )}
+              <div class="invoice-code">
+                <a href={routes.adminOrder(order.id)}>{order.code}</a>
+                <span class="invoice-stt">#{stt}</span>
+              </div>
+              <div class="invoice-customer">
+                <strong>{order.customerName}</strong>
+                <span>{order.phone}</span>
+              </div>
+              <div class="invoice-total">{formatVnd(order.totalPrice)}</div>
+              <div class="invoice-items">{order.itemCount} SP</div>
+              <div class="invoice-shipped">{shippedLabel}</div>
+              <div class="invoice-badge">
+                {tab === 'ready' && <span class="invoice-pill is-ready">Chưa xuất</span>}
+                {tab === 'waiting' && <span class="invoice-pill is-wait">Còn {order.daysRemaining} ngày</span>}
+                {tab === 'done' && order.invoiceExportedAt != null && (
+                  <span class="invoice-pill is-done">Đã xuất {formatDateShort(order.invoiceExportedAt)}</span>
+                )}
+              </div>
+            </article>
+          );
+        })}
+      </div>
+
+      {result.pageCount > 1 ? (
+        <nav class="post-pager" aria-label="Phân trang">
+          {result.page > 1 ? (
+            <a href={tabHref(tab, result.page - 1)} data-invoice-soft>
+              Trước
+            </a>
+          ) : (
+            <span>Trước</span>
+          )}
+          <span>
+            Trang {result.page}/{result.pageCount}
+          </span>
+          {result.page < result.pageCount ? (
+            <a href={tabHref(tab, result.page + 1)} data-invoice-soft>
+              Sau
+            </a>
+          ) : (
+            <span>Sau</span>
+          )}
+        </nav>
+      ) : null}
+    </>
+  ) : null}
+</div>

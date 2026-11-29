@@ -3,7 +3,7 @@ import { activityWrite, commitWrites, quotedLabel, type ActivityActor } from '..
 import { optionalImagesBinding } from '../../lib/cloudflare/env';
 import type { AppDb } from '../../lib/db/client';
 import { listFeedbackMediaIds } from '../feedback/feedback';
-import { adminUsers, categories, media, posts, productCategories, productMedia, products, siteSettings } from '../../lib/db/schema';
+import { adminUsers, categories, feedbackPhotos, media, posts, productCategories, productMedia, products, siteSettings } from '../../lib/db/schema';
 import { routes } from '../../lib/routes';
 import {
   createSquareWebp,
@@ -180,44 +180,49 @@ export async function listUsedMediaIds(db: AppDb): Promise<number[]> {
 }
 
 /** Uses chỉ cho các ảnh đang xem (một trang thư viện). */
-export async function listMediaUsesForItems(db: AppDb, items: { id: number; key: string }[]) {
+export async function listMediaUsesForItems(
+  db: AppDb,
+  items: { id: number; key: string; cardKey?: string | null; thumbKey?: string | null }[],
+) {
   if (items.length === 0) return {} as Record<string, MediaUse[]>;
   const ids = items.map((item) => item.id);
   // Tránh OR nhiều LIKE '%/media/{uuid}%' — D1/SQLite báo "LIKE or GLOB pattern too complex".
   // Lọc rộng '%/media/%' rồi khớp key trong collectMediaUses.
-  const [postRows, productRows, albumRows, settings, avatars, categoryRows, productCategoryRows] = await Promise.all([
-    db
-      .select({ id: posts.id, title: posts.title, coverMediaId: posts.coverMediaId, contentJson: posts.contentJson })
-      .from(posts)
-      .where(or(inArray(posts.coverMediaId, ids), like(posts.contentJson, '%/media/%'))),
-    db
-      .select({ id: products.id, name: products.name, coverMediaId: products.coverMediaId })
-      .from(products)
-      .where(inArray(products.coverMediaId, ids)),
-    db
-      .select({ mediaId: productMedia.mediaId, productId: productMedia.productId, productName: products.name })
-      .from(productMedia)
-      .innerJoin(products, eq(products.id, productMedia.productId))
-      .where(inArray(productMedia.mediaId, ids)),
-    db
-      .select({ key: siteSettings.key, value: siteSettings.value })
-      .from(siteSettings)
-      .where(or(eq(siteSettings.key, 'logo_media_id'), eq(siteSettings.key, 'favicon_media_id'), eq(siteSettings.key, 'og_media_id'))),
-    db
-      .select({ mediaId: adminUsers.avatarMediaId, userId: adminUsers.id, name: adminUsers.displayName })
-      .from(adminUsers)
-      .where(inArray(adminUsers.avatarMediaId, ids)),
-    db
-      .select({ id: categories.id, name: categories.name, description: categories.description })
-      .from(categories)
-      .where(like(categories.description, '%/media/%')),
-    db
-      .select({ id: productCategories.id, name: productCategories.name, coverMediaId: productCategories.coverMediaId })
-      .from(productCategories)
-      .where(inArray(productCategories.coverMediaId, ids)),
-  ]);
+  const [postRows, productRows, albumRows, settings, avatars, categoryRows, productCategoryRows, feedbackRows] =
+    await Promise.all([
+      db
+        .select({ id: posts.id, title: posts.title, coverMediaId: posts.coverMediaId, contentJson: posts.contentJson })
+        .from(posts)
+        .where(or(inArray(posts.coverMediaId, ids), like(posts.contentJson, '%/media/%'))),
+      db
+        .select({ id: products.id, name: products.name, coverMediaId: products.coverMediaId })
+        .from(products)
+        .where(inArray(products.coverMediaId, ids)),
+      db
+        .select({ mediaId: productMedia.mediaId, productId: productMedia.productId, productName: products.name })
+        .from(productMedia)
+        .innerJoin(products, eq(products.id, productMedia.productId))
+        .where(inArray(productMedia.mediaId, ids)),
+      db
+        .select({ key: siteSettings.key, value: siteSettings.value })
+        .from(siteSettings)
+        .where(or(eq(siteSettings.key, 'logo_media_id'), eq(siteSettings.key, 'favicon_media_id'), eq(siteSettings.key, 'og_media_id'))),
+      db
+        .select({ mediaId: adminUsers.avatarMediaId, userId: adminUsers.id, name: adminUsers.displayName })
+        .from(adminUsers)
+        .where(inArray(adminUsers.avatarMediaId, ids)),
+      db
+        .select({ id: categories.id, name: categories.name, description: categories.description })
+        .from(categories)
+        .where(like(categories.description, '%/media/%')),
+      db
+        .select({ id: productCategories.id, name: productCategories.name, coverMediaId: productCategories.coverMediaId })
+        .from(productCategories)
+        .where(inArray(productCategories.coverMediaId, ids)),
+      db.select({ mediaId: feedbackPhotos.mediaId }).from(feedbackPhotos).where(inArray(feedbackPhotos.mediaId, ids)),
+    ]);
   const setting = (key: string) => settings.find((row) => row.key === key)?.value ?? '';
-  return collectMediaUses({
+  const uses = collectMediaUses({
     media: items,
     posts: postRows,
     products: productRows,
@@ -229,6 +234,16 @@ export async function listMediaUsesForItems(db: AppDb, items: { id: number; key:
     categories: categoryRows,
     productCategoryCovers: productCategoryRows,
   });
+  for (const row of feedbackRows) {
+    if (row.mediaId == null) continue;
+    const key = String(row.mediaId);
+    const list = uses[key] ?? [];
+    if (!list.some((item) => item.href === routes.adminFeedback)) {
+      list.push({ href: routes.adminFeedback, label: 'Feedback mua hàng' });
+      uses[key] = list;
+    }
+  }
+  return uses;
 }
 
 export async function queryMediaLibrary(db: AppDb, query: MediaLibraryQuery): Promise<{
@@ -285,7 +300,12 @@ export async function queryMediaLibrary(db: AppDb, query: MediaLibraryQuery): Pr
   const items = rows.map(toMediaItem);
   const uses = await listMediaUsesForItems(
     db,
-    rows.map((row) => ({ id: row.id, key: row.r2Key })),
+    rows.map((row) => ({
+      id: row.id,
+      key: row.r2Key,
+      cardKey: row.cardR2Key,
+      thumbKey: row.thumbR2Key,
+    })),
   );
   return { items, uses, total, page, pageSize };
 }
@@ -605,7 +625,11 @@ export async function deleteMedia(
   const rows = await db.select().from(media).where(eq(media.id, id)).limit(1);
   const item = rows[0];
   if (!item) return { ok: false, error: 'Không tìm thấy ảnh.' };
-  const reason = await mediaInUse(db, item.id, item.r2Key);
+  const reason = await mediaInUse(db, item.id, {
+    r2Key: item.r2Key,
+    cardR2Key: item.cardR2Key,
+    thumbR2Key: item.thumbR2Key,
+  });
   if (reason) return { ok: false, error: reason };
   await commitWrites(db, [
     db.delete(media).where(eq(media.id, id)),
@@ -635,24 +659,47 @@ export async function deleteMedia(
   return { ok: true };
 }
 
-async function mediaInUse(db: AppDb, id: number, key: string): Promise<string | null> {
+/**
+ * D1/SQLite lỗi "LIKE or GLOB pattern too complex" với pattern dài kiểu
+ * `%/media/original/.../uuid.webp%` — dùng instr() thay LIKE.
+ */
+async function mediaInUse(
+  db: AppDb,
+  id: number,
+  keys: { r2Key: string; cardR2Key: string | null; thumbR2Key: string | null },
+): Promise<string | null> {
   const idText = String(id);
-  const marker = `%/media/${key}%`;
-  const [coverPost, coverProduct, album, content, settings, avatar, category, productCategory] = await Promise.all([
+  const needles = [`/media/${keys.r2Key}`];
+  if (keys.cardR2Key) needles.push(`/media/${keys.cardR2Key}`);
+  if (keys.thumbR2Key) needles.push(`/media/${keys.thumbR2Key}`);
+  const inContent = or(...needles.map((needle) => sql`instr(${posts.contentJson}, ${needle}) > 0`));
+  const inCategory = or(...needles.map((needle) => sql`instr(${categories.description}, ${needle}) > 0`));
+  const [coverPost, coverProduct, album, content, settings, avatar, category, productCategory, feedback] = await Promise.all([
     db.select({ id: posts.id }).from(posts).where(eq(posts.coverMediaId, id)).limit(1),
     db.select({ id: products.id }).from(products).where(eq(products.coverMediaId, id)).limit(1),
     db.select({ productId: productMedia.productId }).from(productMedia).where(eq(productMedia.mediaId, id)).limit(1),
-    db.select({ id: posts.id }).from(posts).where(like(posts.contentJson, marker)).limit(1),
+    db.select({ id: posts.id }).from(posts).where(inContent).limit(1),
     db
       .select({ value: siteSettings.value })
       .from(siteSettings)
       .where(or(eq(siteSettings.key, 'logo_media_id'), eq(siteSettings.key, 'favicon_media_id'), eq(siteSettings.key, 'og_media_id'))),
     db.select({ id: adminUsers.id }).from(adminUsers).where(eq(adminUsers.avatarMediaId, id)).limit(1),
-    db.select({ id: categories.id }).from(categories).where(like(categories.description, marker)).limit(1),
+    db.select({ id: categories.id }).from(categories).where(inCategory).limit(1),
     db.select({ id: productCategories.id }).from(productCategories).where(eq(productCategories.coverMediaId, id)).limit(1),
+    db.select({ id: feedbackPhotos.id }).from(feedbackPhotos).where(eq(feedbackPhotos.mediaId, id)).limit(1),
   ]);
   const usedInSettings = settings.some((row) => row.value === idText);
-  if (coverPost[0] || coverProduct[0] || album[0] || content[0] || usedInSettings || avatar[0] || category[0] || productCategory[0]) {
+  if (
+    coverPost[0] ||
+    coverProduct[0] ||
+    album[0] ||
+    content[0] ||
+    usedInSettings ||
+    avatar[0] ||
+    category[0] ||
+    productCategory[0] ||
+    feedback[0]
+  ) {
     return 'Ảnh đang được dùng, chưa xóa được.';
   }
   return null;

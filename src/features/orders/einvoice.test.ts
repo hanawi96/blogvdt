@@ -16,6 +16,7 @@ import {
   invoiceDaysRemaining,
   invoiceEligibleBeforeMs,
   isInvoiceDateEligible,
+  parseInvoiceQuery,
   parseInvoiceTab,
   type InvoiceExportOrder,
 } from './einvoice';
@@ -65,6 +66,12 @@ describe('invoice wait days', () => {
     expect(parseInvoiceTab(null)).toBe('ready');
     expect(parseInvoiceTab('waiting')).toBe('waiting');
     expect(parseInvoiceTab('x')).toBe('ready');
+  });
+
+  it('parse query cắt khoảng trắng và giới hạn độ dài', () => {
+    expect(parseInvoiceQuery(null)).toBe('');
+    expect(parseInvoiceQuery('  VD20261119-0001  ')).toBe('VD20261119-0001');
+    expect(parseInvoiceQuery('a'.repeat(100)).length).toBe(80);
   });
 });
 
