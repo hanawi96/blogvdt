@@ -94,6 +94,7 @@ export type StaffFlags = {
   paymentMethod: PaymentMethod;
   priority: boolean;
   compensation: boolean;
+  lukewarm: boolean;
   shipOn: number | null;
   shippingFee: number;
   /** Tiền cọc khi payState = deposit; doanh thu vẫn là totalPrice. */
@@ -105,6 +106,7 @@ export type StaffFlagForm = {
   source: string;
   priority: boolean;
   compensation: boolean;
+  lukewarm: boolean;
   shipLater: boolean;
   shipOn: string;
   shippingFee: string;
@@ -284,6 +286,7 @@ export function readStaffFlags(input: {
   source: string;
   priority: string;
   compensation: string;
+  lukewarm?: string;
   shipLater: string;
   shipOn: string;
   shippingFee: string;
@@ -295,8 +298,10 @@ export function readStaffFlags(input: {
   const source = ORDER_SOURCES.find((item) => item.value === input.source.trim());
   if (!source) return { ok: false, error: 'Chọn nguồn khách.' };
   const priority = checked(input.priority);
+  const lukewarm = checked(input.lukewarm ?? '');
   const shipLater = checked(input.shipLater);
   if (priority && shipLater) return { ok: false, error: 'Đơn ưu tiên và gửi sau không chọn cùng lúc.' };
+  if (priority && lukewarm) return { ok: false, error: 'Đơn ưu tiên và hời hợt không chọn cùng lúc.' };
   const shipOn = shipLater ? parseShipDay(input.shipOn) : null;
   if (shipLater && shipOn === null) return { ok: false, error: 'Chọn ngày dự kiến gửi.' };
   const compensation = checked(input.compensation);
@@ -318,6 +323,7 @@ export function readStaffFlags(input: {
       paymentMethod: pay.paymentMethod,
       priority,
       compensation,
+      lukewarm,
       shipOn,
       shippingFee,
       depositAmount,
@@ -345,6 +351,7 @@ export function staffFlagForm(order: {
   source: string | null;
   priority: number;
   compensation: number;
+  lukewarm?: number | null;
   shipOn: number | null;
   shippingFee: number;
   shippingCost: number;
@@ -361,6 +368,7 @@ export function staffFlagForm(order: {
     source: order.source ?? '',
     priority: order.priority === 1,
     compensation: order.compensation === 1,
+    lukewarm: order.lukewarm === 1,
     shipLater: order.shipOn !== null,
     shipOn: order.shipOn === null ? '' : formatShipDay(order.shipOn),
     shippingFee: order.shippingFee > 0 ? String(order.shippingFee) : '',

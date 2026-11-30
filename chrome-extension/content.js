@@ -13,8 +13,17 @@ const PHONE_RE = /(?:\+?84|0)(?:3[2-9]|5[2689]|7[06-9]|8[1-9]|9\d)\d{7}/;
  */
 const PHONE_RE_LOOSE_SRC = String.raw`(?:\+?84[\s.\-()]*)?(?:0[\s.\-()]*)?(?:3[2-9]|5[2689]|7[06-9]|8[1-9]|9\d)(?:[\s.\-()]*\d){7}`;
 
-/** @type {Map<string, object>} */
+/**
+ * Cache tra đơn theo SĐT: { at, customer }.
+ * @type {Map<string, { at: number, customer: object }>}
+ */
 const lookupCache = new Map();
+/** TTL cứng — hết hạn thì bỏ, bắt buộc gọi lại API. */
+const LOOKUP_CACHE_TTL_MS = 90_000;
+/** Mở lại chat: nếu cache già hơn ngưỡng này → hiện tạm rồi refresh nền. */
+const LOOKUP_CACHE_SOFT_TTL_MS = 15_000;
+/** Sau đổi chat: không đọc SĐT từ bubble (DOM cũ hay còn), chỉ tag Pancake / map đã lưu. */
+const CHAT_SWITCH_PHONE_GRACE_MS = 480;
 /** @type {Map<string, string>} channel:chatId → phone (cache phiên) */
 const chatPhoneCache = new Map();
 /** @type {Set<string>} */
@@ -38,6 +47,10 @@ let lastName = '';
 /** Giữ chatId Zalo ổn định trong lúc DOM list ảo hóa / class selected nhấp nháy. */
 let stickyZaloChatId = '';
 let stickyZaloNameKey = '';
+/** mốc đổi hội thoại — dùng grace SĐT + schedule sync lại. */
+let chatSwitchAt = 0;
+/** Tăng mỗi lần requestLookup — bỏ qua response cũ khi đổi chat nhanh. */
+let lookupRequestSeq = 0;
 let debounceTimer = 0;
 let addrScanTimer = 0;
 let posOrigin = '';
@@ -291,13 +304,33 @@ function rememberPosUrl(url) {
   void storageSet('local', { [POS_URL_CACHE_KEY]: url });
 }
 
+/** So khớp extension page — bỏ query (?t= bust) kẻo preparePosFrame reload oan. */
+function frameUrlKey(url) {
+  try {
+    const parsed = new URL(String(url || ''), location.href);
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return String(url || '').split('?')[0];
+  }
+}
+
 function sameFrameUrl(frame, frameUrl) {
   if (!frame?.src) return false;
+  return frameUrlKey(frame.src) === frameUrlKey(frameUrl);
+}
+
+function posFrameNeedsLoad(frame) {
+  if (!(frame instanceof HTMLIFrameElement)) return true;
+  const base = extensionUrl('panel.html');
+  if (!base) return false;
+  const attr = frame.getAttribute('src') || '';
+  if (!attr || attr === 'about:blank') return true;
   try {
-    return frame.src === frameUrl || new URL(frame.src).href === new URL(frameUrl).href;
+    if (!frame.src || frame.src === 'about:blank') return true;
   } catch {
-    return frame.src === frameUrl;
+    return true;
   }
+  return !sameFrameUrl(frame, base);
 }
 
 function clampWidth(value) {
@@ -422,6 +455,51 @@ function lookupCacheMissingShipDate(customer) {
   if (Number(recent.shippedAt) > 0) return false;
   if (/·/.test(String(recent.fulfillLabel || ''))) return false;
   return true;
+}
+
+/** @returns {object | null} */
+function getLookupCache(phone) {
+  const key = String(phone || '');
+  if (!key) return null;
+  const row = lookupCache.get(key);
+  if (!row?.customer) return null;
+  if (Date.now() - Number(row.at || 0) > LOOKUP_CACHE_TTL_MS) {
+    lookupCache.delete(key);
+    return null;
+  }
+  return row.customer;
+}
+
+function setLookupCache(phone, customer) {
+  const key = String(phone || '');
+  if (!key || !customer) return;
+  lookupCache.set(key, { at: Date.now(), customer });
+}
+
+function lookupCacheAgeMs(phone) {
+  const row = lookupCache.get(String(phone || ''));
+  if (!row) return Number.POSITIVE_INFINITY;
+  return Date.now() - Number(row.at || 0);
+}
+
+function sameConversation(expectedId) {
+  if (!expectedId) return true;
+  return selectedConversationId() === expectedId;
+}
+
+/** Đổi chat: cắt ngay card + đơn active (tránh Gửi xác nhận nhầm đơn cũ). */
+function clearActiveCustomerState(root = ensureRoot()) {
+  activeCustomer = null;
+  customerEditUi = null;
+  customerSaving = false;
+  customerDeleteConfirm = false;
+  pushActiveOrderToPos();
+  const box = customerBox(root);
+  if (!(box instanceof HTMLElement)) return;
+  box.hidden = true;
+  box.innerHTML = '';
+  delete box.dataset.state;
+  delete box.dataset.statusText;
 }
 
 function pageHost() {
@@ -977,9 +1055,13 @@ function isVisuallyOutgoingMessage(node) {
 
 /** Chỉ tin khách mới gắn pin / double-click nhận địa chỉ. */
 function isCustomerAddressMessage(node) {
-  if (isVisuallyOutgoingMessage(node)) return false;
+  // Zalo: tin cậy data-id Received/Sent — không dùng heuristic căn phải (layout SPA hay lệch tạm).
   if (isZalo()) return isZaloCustomerMessage(node);
-  if (isPancake()) return !isPancakeOutgoingMessage(node);
+  if (isPancake()) {
+    if (isPancakeOutgoingMessage(node)) return false;
+    // Dự phòng khi thiếu class outgoing; bỏ qua nếu khung chat chưa đo được.
+    return !isVisuallyOutgoingMessage(node);
+  }
   return true;
 }
 
@@ -1027,9 +1109,19 @@ function readPhoneFromVisibleMessages() {
  * 1) Số trong tin nhắn khách đang hiện (ưu tiên — khách gửi số mới thì nhận số mới)
  * 2) Tag SĐT Pancake (dự phòng khi chưa có số trong bubble)
  * Không dùng SĐT bắt từ JSON API toàn cục (dễ lấy nhầm hội thoại khác).
+ * @param {{ allowBubbles?: boolean }} [opts] allowBubbles=false khi vừa đổi chat (DOM bubble cũ còn sót).
  */
-function readTrustedPhone() {
-  return readPhoneFromVisibleMessages() || readPancakePhone();
+function readTrustedPhone(opts = {}) {
+  const allowBubbles = opts.allowBubbles !== false;
+  if (allowBubbles) {
+    return readPhoneFromVisibleMessages() || readPancakePhone();
+  }
+  // Grace đổi chat: chỉ tag Pancake (đổi theo hội thoại). Zalo → dựa map/cache theo convId.
+  return readPancakePhone();
+}
+
+function inChatSwitchPhoneGrace() {
+  return chatSwitchAt > 0 && Date.now() - chatSwitchAt < CHAT_SWITCH_PHONE_GRACE_MS;
 }
 
 function rememberChatPhone(channel, chatId, phone) {
@@ -1058,13 +1150,15 @@ function markChatMapTried(channel, chatId) {
 function applyMappedPhone(channel, chatId, phone, name) {
   const normalized = normalizePhone(phone);
   if (!normalized) return;
+  // Hội thoại đã đổi trong lúc await map — bỏ, tránh gắn SĐT/đơn nhầm.
+  if (!sameConversation(chatId)) return;
   markChatMapTried(channel, chatId);
   persistChatPhone(channel, chatId, normalized, name || '');
   postCustomerFill({ phone: normalized, name: name || '', channel, chatId });
   lastPhone = normalized;
   lastConvId = chatId;
   // Giống Pancake: mở chat → tra đơn/SP theo SĐT đã gắn, dù tin SĐT phải cuộn mới thấy.
-  requestLookup(normalized, chatId, name || '');
+  requestLookup(normalized, chatId, name || '', { forceRefresh: true });
 }
 
 /** Tra map chat→SĐT đúng một lần khi mở hội thoại — không lặp theo DOM mutation. */
@@ -2592,7 +2686,7 @@ function patchCustomerFromOrder(order) {
     recent.optionLabel = order.lines[0]?.weight || recent.optionLabel;
     recent.weightLabel = order.lines[0]?.weight || recent.weightLabel;
   }
-  lookupCache.set(activeCustomer.phone, activeCustomer);
+  setLookupCache(activeCustomer.phone, activeCustomer);
 }
 
 function linesPayloadFromCustomer() {
@@ -2715,7 +2809,7 @@ async function toggleActiveOrderPriority() {
       return;
     }
     activeCustomer.recent.priority = next;
-    lookupCache.set(activeCustomer.phone, activeCustomer);
+    setLookupCache(activeCustomer.phone, activeCustomer);
     showToast(next ? 'Đã gắn ưu tiên.' : 'Đã bỏ ưu tiên.');
   } catch {
     showToast('Không đổi được ưu tiên.');
@@ -2946,48 +3040,83 @@ function postToPos(payload, force = false) {
   }
 }
 
-function requestLookup(phone, convId, name) {
+/**
+ * @param {string} phone
+ * @param {string} convId
+ * @param {string} name
+ * @param {{ forceRefresh?: boolean }} [opts]
+ */
+function requestLookup(phone, convId, name, opts = {}) {
   const root = ensureRoot();
   const channel = chatChannel();
-  const cached = lookupCache.get(phone);
-  if (cached && !lookupCacheMissingShipDate(cached)) {
+  const forceRefresh = Boolean(opts.forceRefresh);
+  const seq = ++lookupRequestSeq;
+  const expectedConv = convId || '';
+
+  if (!sameConversation(expectedConv)) return;
+
+  let cached = getLookupCache(phone);
+  if (cached && lookupCacheMissingShipDate(cached)) {
+    lookupCache.delete(phone);
+    cached = null;
+  }
+
+  const cacheAge = lookupCacheAgeMs(phone);
+  const cacheFresh = Boolean(cached) && cacheAge <= LOOKUP_CACHE_SOFT_TTL_MS;
+
+  // Cache còn hạn mềm + không ép refresh → hiện ngay, không gọi mạng.
+  if (cached && !forceRefresh && cacheFresh) {
     customerEditUi = null;
     customerSaving = false;
     customerDeleteConfirm = false;
     customerCanDelete = Boolean(cached.canDelete);
-    // Cache hit = đã tra thành công trước đó — không để banner auth cũ treo.
     clearAuthBanner(root);
     renderCustomer(root, cached);
     postCustomerFill({ phone, name: name || '', channel, chatId: convId });
     return;
   }
-  if (cached && lookupCacheMissingShipDate(cached)) lookupCache.delete(phone);
-  customerEditUi = null;
-  customerSaving = false;
-  customerDeleteConfirm = false;
-  activeCustomer = null;
-  pushActiveOrderToPos();
-  setCustomerStatus(root, `Đang tra ${phone}…`);
+
+  // Mở lại chat / cache già: hiện tạm (nếu có) rồi refresh; không để đơn active chat cũ.
+  if (cached && (forceRefresh || !cacheFresh)) {
+    customerEditUi = null;
+    customerSaving = false;
+    customerDeleteConfirm = false;
+    customerCanDelete = Boolean(cached.canDelete);
+    clearAuthBanner(root);
+    renderCustomer(root, cached);
+    postCustomerFill({ phone, name: name || '', channel, chatId: convId });
+  } else {
+    customerEditUi = null;
+    customerSaving = false;
+    customerDeleteConfirm = false;
+    activeCustomer = null;
+    pushActiveOrderToPos();
+    setCustomerStatus(root, `Đang tra ${phone}…`);
+  }
+
   void runtimeSend({ type: 'vdt-lookup-phone', phone }).then((result) => {
     if (!isExtensionAlive()) return;
+    // Đổi chat / lookup mới hơn đã chạy — bỏ response cũ.
+    if (seq !== lookupRequestSeq) return;
+    if (!sameConversation(expectedConv)) return;
     if (!result) {
-      setCustomerStatus(root, 'Không tra được khách.');
+      if (!getLookupCache(phone)) setCustomerStatus(root, 'Không tra được khách.');
       return;
     }
-    if (selectedConversationId() !== convId && convId) return;
     if (result.error === 'auth') {
       loginUrl = result.loginUrl || loginUrl;
       setAuthBanner(root, true);
-      setCustomerStatus(root, 'Cần đăng nhập admin để tra đơn.');
+      if (!getLookupCache(phone)) setCustomerStatus(root, 'Cần đăng nhập admin để tra đơn.');
       return;
     }
     if (!result.ok) {
-      setCustomerStatus(root, result.error || 'Không tra được khách.');
+      if (!getLookupCache(phone)) setCustomerStatus(root, result.error || 'Không tra được khách.');
       return;
     }
     clearAuthBanner(root);
     customerCanDelete = Boolean(result.canDelete);
     if (!result.found || !result.customer) {
+      lookupCache.delete(phone);
       activeCustomer = null;
       pushActiveOrderToPos();
       setNoOrderStatus(root, phone);
@@ -2996,7 +3125,8 @@ function requestLookup(phone, convId, name) {
       return;
     }
     result.customer.canDelete = customerCanDelete;
-    lookupCache.set(phone, result.customer);
+    setLookupCache(phone, result.customer);
+    if (seq !== lookupRequestSeq || !sameConversation(expectedConv)) return;
     customerEditUi = null;
     customerSaving = false;
     customerDeleteConfirm = false;
@@ -3011,7 +3141,41 @@ function syncFromPage() {
   const channel = chatChannel();
   const convId = selectedConversationId();
   const name = readChatName();
-  const trustedPhone = readTrustedPhone();
+  const openedNewChat = Boolean(convId && convId !== lastConvId);
+
+  // Đổi chat trước khi đọc SĐT — cắt đơn active + bật grace (không tin bubble DOM cũ).
+  if (openedNewChat) {
+    chatSwitchAt = Date.now();
+    lookupRequestSeq += 1;
+    lastConvId = convId;
+    lastPhone = '';
+    lastName = '';
+    clearActiveCustomerState(root);
+    if (channel) chatPhoneSaveAttempted.delete(chatCacheKey(channel, convId));
+    if (channel === 'zalo') {
+      stickyZaloChatId = convId;
+      stickyZaloNameKey = readZaloNameChatId();
+      for (const id of zaloChatIdCandidates()) chatPhoneSaveAttempted.delete(chatCacheKey(channel, id));
+    }
+    window.setTimeout(() => {
+      if (!isExtensionAlive()) return;
+      if (!sameConversation(convId)) return;
+      scheduleSync(0);
+    }, CHAT_SWITCH_PHONE_GRACE_MS + 40);
+  }
+
+  if (!convId) {
+    lastConvId = '';
+    lastPhone = '';
+    lastName = '';
+    stickyZaloChatId = '';
+    stickyZaloNameKey = '';
+    clearActiveCustomerState(root);
+    return;
+  }
+
+  const phoneGrace = openedNewChat || inChatSwitchPhoneGrace();
+  const trustedPhone = readTrustedPhone({ allowBubbles: !phoneGrace });
   let cachedPhone = null;
   if (channel && convId) {
     cachedPhone = chatPhoneCache.get(chatCacheKey(channel, convId)) || null;
@@ -3022,54 +3186,16 @@ function syncFromPage() {
       }
     }
   }
-  // Pancake: tag SĐT. Zalo: bubble/thread hoặc SĐT đã map — đều đủ để tra đơn.
+  // Grace: không lấy SĐT từ bubble cũ; vẫn dùng map theo convId mới + tag Pancake.
   const phoneForHeader = trustedPhone || cachedPhone;
-  const phoneForFill = phoneForHeader;
-  const openedNewChat = Boolean(convId && convId !== lastConvId);
-
-  if (openedNewChat) {
-    lastConvId = convId;
-    lastPhone = '';
-    lastName = '';
-    if (channel) chatPhoneSaveAttempted.delete(chatCacheKey(channel, convId));
-    if (channel === 'zalo') {
-      // Đổi hội thoại: cho phép tra map/lưu đúng một lần cho chat mới.
-      stickyZaloChatId = convId;
-      stickyZaloNameKey = readZaloNameChatId();
-      for (const id of zaloChatIdCandidates()) chatPhoneSaveAttempted.delete(chatCacheKey(channel, id));
-    }
-    const box = customerBox(root);
-    if (box instanceof HTMLElement) {
-      box.hidden = true;
-      box.innerHTML = '';
-      delete box.dataset.state;
-      delete box.dataset.statusText;
-    }
-  }
-
-  if (!convId) {
-    lastConvId = '';
-    lastPhone = '';
-    lastName = '';
-    stickyZaloChatId = '';
-    stickyZaloNameKey = '';
-    const box = customerBox(root);
-    if (box instanceof HTMLElement) {
-      box.hidden = true;
-      box.innerHTML = '';
-      delete box.dataset.state;
-      delete box.dataset.statusText;
-    }
-    return;
-  }
 
   if (name && (name !== lastName || openedNewChat)) {
-    postCustomerFill({ name, phone: phoneForFill || undefined, channel, chatId: convId });
+    postCustomerFill({ name, phone: phoneForHeader || undefined, channel, chatId: convId });
     lastName = name;
   }
 
-  // Lưu khi mới mở chat, lần đầu thấy SĐT, hoặc SĐT khách khác số đã cache (cuộn tới số thật).
-  if (trustedPhone && channel && convId) {
+  // Không persist SĐT trong grace (tránh ghi bubble chat cũ vào conv mới).
+  if (trustedPhone && channel && convId && !phoneGrace) {
     const key = chatCacheKey(channel, convId);
     const cached = chatPhoneCache.get(key);
     if (openedNewChat || !chatPhonePersisted.has(key) || cached !== trustedPhone) {
@@ -3085,7 +3211,7 @@ function syncFromPage() {
   if (phoneForHeader === lastPhone && !openedNewChat) return;
   lastPhone = phoneForHeader;
   postCustomerFill({ phone: phoneForHeader, name: name || '', channel, chatId: convId });
-  requestLookup(phoneForHeader, convId, name || '');
+  requestLookup(phoneForHeader, convId, name || '', { forceRefresh: openedNewChat });
 }
 
 function scheduleSync(delayMs = 280) {
@@ -3170,7 +3296,7 @@ function looksLikeAddressText(raw) {
   const flat = text.replace(/\s+/g, ' ');
   if (flat.length < 8 || flat.length > 600) return false;
   const hasPlace =
-    /(xã|xa\b|phường|phuong|p\.|p\/|tỉnh|tinh|thành phố|tp\.|tphcm|\bhcm\b|quận|quan|huyện|đường|ngõ|hẻm|ấp|thon|thôn)/i.test(
+    /(xã|xa\b|phường|phuong|p\.|p\/|tỉnh|tinh|thành phố|tp\.|tpct|tphcm|\bhcm\b|quận|quan|huyện|đường|ngõ|hẻm|ấp|thon|thôn|xóm|xom|khu\s*phố)/i.test(
       flat,
     );
   const hasShortWardDistrict = /(?:^|[^0-9\p{L}])(?:p|ph|q)\.?\s*\d{1,2}\b/iu.test(flat);
@@ -3234,7 +3360,10 @@ async function applyAddressFromChat(address) {
   void setOpen(true);
   const root = ensureRoot();
   const frame = root.querySelector('.vdt-frame');
-  if (frame instanceof HTMLIFrameElement) void preparePosFrame(frame);
+  // Chỉ load panel lần đầu — tuyệt đối không reload khi pin (tránh mất postMessage).
+  if (frame instanceof HTMLIFrameElement && posFrameNeedsLoad(frame)) {
+    void preparePosFrame(frame);
+  }
 
   // Warm song song; toast chờ chỉ hiện nếu SW còn cold / search > ~180ms.
   scheduleLegacyWarmup(0);
@@ -3372,11 +3501,36 @@ function tryApplyAddressFromHost(host) {
   return true;
 }
 
+/**
+ * Host gắn pin hoặc bubble địa chỉ gần nhất (fallback khi SPA vừa đổi DOM / scan trễ).
+ * @param {Element | null} from
+ * @returns {HTMLElement | null}
+ */
+function resolveAddressHost(from) {
+  if (!(from instanceof Element)) return null;
+  if (from.closest(`#${ROOT_ID}`)) return null;
+  const marked = from.closest(`[${ADDR_HOST_ATTR}]`);
+  if (marked instanceof HTMLElement) return marked;
+
+  let node = from instanceof HTMLElement ? from : from.parentElement;
+  for (let depth = 0; node && depth < 14; depth += 1) {
+    if (node.id === ROOT_ID || node.closest(`#${ROOT_ID}`) === node) break;
+    if (node.matches?.(CHAT_LIST_SEL) || node.closest(CHAT_LIST_SEL) === node) break;
+    if (isCustomerAddressMessage(node) && looksLikeAddressText(normalizeMessageText(node))) {
+      return node;
+    }
+    node = node.parentElement;
+  }
+  return null;
+}
+
 function ensureAddressButton(host) {
   if (!(host instanceof HTMLElement)) return;
-  let btn = host.querySelector(`[${ADDR_BTN_ATTR}]`);
-  if (btn instanceof HTMLButtonElement) return;
   host.setAttribute(ADDR_HOST_ATTR, '1');
+  // Chỉ nút trực tiếp của host — tránh nhận nhầm nút lồng / HTML SPA clone mất listener.
+  let btn = host.querySelector(`:scope > [${ADDR_BTN_ATTR}]`);
+  if (btn instanceof HTMLButtonElement) return;
+  host.querySelectorAll(`[${ADDR_BTN_ATTR}]`).forEach((node) => node.remove());
   btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'vdt-addr-btn';
@@ -3385,15 +3539,7 @@ function ensureAddressButton(host) {
   btn.setAttribute('aria-label', 'Nhận địa chỉ vào form đơn');
   btn.innerHTML =
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-5.3 7-11a7 7 0 1 0-14 0c0 5.7 7 11 7 11Z"/><circle cx="12" cy="10" r="2.5"/></svg>';
-  btn.addEventListener(
-    'click',
-    (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      tryApplyAddressFromHost(host);
-    },
-    true,
-  );
+  // Click xử lý bằng delegation trên document — sống sót khi SPA clone lại nút.
   host.appendChild(btn);
 }
 
@@ -3426,42 +3572,50 @@ function scheduleAddressScan() {
   }, 180);
 }
 
+/** @type {boolean} */
+let chatPageWatchInstalled = false;
+
 function watchChatPages() {
   if (!isPancake() && !isZalo()) return;
-  if (chatObserver) return;
-  chatObserver = new MutationObserver(() => {
-    if (!isExtensionAlive()) {
-      markExtensionDead();
-      return;
-    }
+  // Observer có thể bị disconnect (extension reload) — gắn lại khi cần.
+  if (!chatObserver) {
+    chatObserver = new MutationObserver(() => {
+      if (!isExtensionAlive()) {
+        markExtensionDead();
+        return;
+      }
+      scheduleSync();
+      scheduleAddressScan();
+      scheduleListPhoneScan();
+    });
+    chatObserver.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+  }
+  if (chatPageWatchInstalled) {
     scheduleSync();
     scheduleAddressScan();
-    scheduleListPhoneScan();
-  });
-  chatObserver.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
-  document.addEventListener(
-    'dblclick',
-    (event) => {
-      if (!isExtensionAlive()) return;
-      const target = event.target;
-      if (!(target instanceof Element)) return;
-      if (target.closest(`#${ROOT_ID}`)) return;
-      if (target.closest(`[${ADDR_BTN_ATTR}]`)) return;
-      const host = target.closest(`[${ADDR_HOST_ATTR}]`);
-      if (!(host instanceof HTMLElement)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      tryApplyAddressFromHost(host);
-    },
-    true,
-  );
+    scheduleListPhoneScan(400);
+    schedulePendingRefresh(300);
+    return;
+  }
+  chatPageWatchInstalled = true;
+
+  // Delegation: pin luôn nhận click dù nút bị SPA clone (mất listener cũ).
   document.addEventListener(
     'click',
     (event) => {
       if (!isExtensionAlive()) return;
       const target = event.target;
       if (!(target instanceof Element)) return;
-      if (target.closest(`[${ADDR_BTN_ATTR}]`)) return;
+      const btn = target.closest(`[${ADDR_BTN_ATTR}]`);
+      if (btn instanceof HTMLElement) {
+        event.preventDefault();
+        event.stopPropagation();
+        const host =
+          btn.closest(`[${ADDR_HOST_ATTR}]`) ||
+          (btn.parentElement instanceof HTMLElement ? btn.parentElement : null);
+        if (host) tryApplyAddressFromHost(host);
+        return;
+      }
       if (
         target.closest(
           '.conversation-list-item, .body-conver-item, .name-module, .threadChat, .msg-item, .conv-item, [class*="conversation"]',
@@ -3471,6 +3625,23 @@ function watchChatPages() {
         scheduleAddressScan();
         scheduleListPhoneScan(350);
       }
+    },
+    true,
+  );
+  document.addEventListener(
+    'dblclick',
+    (event) => {
+      if (!isExtensionAlive()) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest(`#${ROOT_ID}`)) return;
+      if (target.closest(`[${ADDR_BTN_ATTR}]`)) return;
+      const host = resolveAddressHost(target);
+      if (!(host instanceof HTMLElement)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      ensureAddressButton(host);
+      tryApplyAddressFromHost(host);
     },
     true,
   );
@@ -3487,6 +3658,14 @@ function watchChatPages() {
         )
       ) {
         scheduleListPhoneScan(500);
+      }
+      // Thread chat ảo hóa — quét lại pin địa chỉ khi cuộn tin.
+      if (
+        target.closest(
+          '[class*="message-list"], [class*="msg-list"], [class*="chat-content"], [class*="conversation-content"], [role="log"]',
+        )
+      ) {
+        scheduleAddressScan();
       }
     },
     true,
@@ -3525,7 +3704,13 @@ async function preparePosFrame(frame, { forceReload = false } = {}) {
     return;
   }
   posReady = false;
-  pendingPosMessages = [];
+  // Giữ lệnh điền đang chờ — tránh mất pin/fill khi iframe reload.
+  pendingPosMessages = pendingPosMessages.filter(
+    (item) =>
+      item?.type === 'vdt-fill-address' ||
+      item?.type === 'vdt-fill-customer' ||
+      item?.type === 'vdt-fill-phone',
+  );
   frame.loading = 'eager';
   frame.src = url;
 }
@@ -3828,9 +4013,12 @@ try {
         pendingPanelOpen = false;
         stickyZaloChatId = '';
         stickyZaloNameKey = '';
+        chatSwitchAt = 0;
+        lookupRequestSeq += 1;
         lastPhone = '';
         lastName = '';
         lastConvId = '';
+        clearActiveCustomerState(root);
         scheduleSync();
         schedulePendingRefresh(300);
         scheduleTodayStatsRefresh(300);
@@ -3858,6 +4046,9 @@ function syncOverlayPageGate() {
     return;
   }
 
+  // Zalo / Pancake workspace: luôn đảm bảo observer + pin/dblclick còn sống (SPA không reload).
+  watchChatPages();
+
   const leftInbox = lastOverlayGateMode === 'inbox' && mode === 'page-other';
   const enteredOther = mode === 'page-other' && lastOverlayGateMode !== 'page-other';
   lastOverlayGateMode = mode;
@@ -3872,6 +4063,7 @@ function syncOverlayPageGate() {
 
   // Vừa vào trang không phải inbox → thu lại, không gỡ nút.
   if (leftInbox || enteredOther) void setOpen(false);
+  if (mode === 'zalo' || mode === 'inbox') scheduleAddressScan();
 }
 
 function installOverlayPageGate() {

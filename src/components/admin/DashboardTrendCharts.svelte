@@ -3,6 +3,7 @@
     CHART_RANGE_OPTIONS,
     DEFAULT_CHART_RANGE,
     chartEmptyHint,
+    grainUnitLabel,
     kpiTitle,
     type ChartRange,
     type ChartSeries,
@@ -30,24 +31,13 @@
   const breakdown = $derived(breakdowns[range]);
   const emptyHint = $derived(chartEmptyHint(range));
   const title = $derived(kpiTitle(range));
+  const grainUnit = $derived(grainUnitLabel(active.grain));
   const volumeTitle = $derived(
-    volumeTab === 'orders'
-      ? active.grain === 'hour'
-        ? 'Đơn hàng theo giờ'
-        : 'Đơn hàng theo ngày'
-      : active.grain === 'hour'
-        ? 'Sản phẩm đã bán theo giờ'
-        : 'Sản phẩm đã bán theo ngày',
+    volumeTab === 'orders' ? `Đơn hàng theo ${grainUnit}` : `Sản phẩm đã bán theo ${grainUnit}`,
   );
   const volumeSeries = $derived(volumeTab === 'orders' ? active.orders : active.sold);
   const moneyTitle = $derived(
-    moneyTab === 'revenue'
-      ? active.grain === 'hour'
-        ? 'Doanh thu theo giờ'
-        : 'Doanh thu theo ngày'
-      : active.grain === 'hour'
-        ? 'Lợi nhuận theo giờ'
-        : 'Lợi nhuận theo ngày',
+    moneyTab === 'revenue' ? `Doanh thu theo ${grainUnit}` : `Lợi nhuận theo ${grainUnit}`,
   );
   const moneySeries = $derived(moneyTab === 'revenue' ? active.revenue : active.profit);
   const volumeLabel = $derived(`${volumeTitle}: ${active.legend.current} so với ${active.legend.previous}`);

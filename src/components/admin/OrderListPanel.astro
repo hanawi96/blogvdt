@@ -4,8 +4,8 @@ import { CUSTOMER_TIER_LABELS, customerTierOf } from '../../features/orders/cust
 import { normalizePhone } from '../../features/orders/order';
 import { collectionLabel, remainingAfterDeposit, shipLaterPill, sourceLabel } from '../../features/orders/staff';
 import {
-  FULFILL_STATUSES,
-  FULFILL_STATUS_LABELS,
+  ORDER_QUEUE_MODES,
+  ORDER_QUEUE_MODE_LABELS,
   fulfillStatusOf,
   orderShippedAgoLabel,
   orderStatusLabel,
@@ -17,6 +17,7 @@ import {
   ORDER_BULK_MAX,
   listOrders,
   orderMatchesTheTenTag,
+  orderQueueModeOf,
   type OrderDayBucket,
   type OrderTagNote,
 } from '../../features/orders/orders';
@@ -250,6 +251,7 @@ const canToggleSort = status !== 'shipped';
           const laterPill = shipLater && order.shipOn !== null ? shipLaterPill(order.shipOn, listNow) : null;
           const source = sourceLabel(order.source);
           const fulfill = fulfillStatusOf(order);
+          const queueMode = orderQueueModeOf(order, listNow);
           const tier = customerTierOf(order.customerOrderCount);
           const firstLine = order.lines[0];
           const extraLines = Math.max(0, order.lines.length - 1);
@@ -275,6 +277,7 @@ const canToggleSort = status !== 'shipped';
           <tr
             class="order-row"
             data-priority={order.priority === 1 ? '1' : undefined}
+            data-lukewarm={order.lukewarm === 1 ? '1' : undefined}
             data-the-ten={isTheTen ? '1' : undefined}
             data-shipped={fulfill === 'shipped' ? '1' : undefined}
           >
@@ -300,24 +303,24 @@ const canToggleSort = status !== 'shipped';
                     </svg>
                   </button>
                 </div>
-                {fulfill ? (
+                {queueMode ? (
                   <form method="post" data-busy class="order-fulfill-form">
                     <input type="hidden" name="csrf" value={csrfToken} />
-                    <input type="hidden" name="intent" value="fulfill" />
+                    <input type="hidden" name="intent" value="queue" />
                     <input type="hidden" name="id" value={order.id} />
                     <label class="sr-only" for={`order-fulfill-${order.id}`}>Trạng thái giao {order.code}</label>
                     <select
                       id={`order-fulfill-${order.id}`}
                       class="order-status-select"
-                      name="fulfill"
-                      data-fulfill={fulfill}
+                      name="queue"
+                      data-fulfill={queueMode}
                       data-fulfill-select
                     >
-                      {FULFILL_STATUSES.map((item) => (
-                        <option value={item} selected={fulfill === item}>
-                          {item === 'shipped' && fulfill === 'shipped'
+                      {ORDER_QUEUE_MODES.map((item) => (
+                        <option value={item} selected={queueMode === item}>
+                          {item === 'shipped' && queueMode === 'shipped'
                             ? orderShippedAgoLabel(order.shippedAt, listNow)
-                            : FULFILL_STATUS_LABELS[item]}
+                            : ORDER_QUEUE_MODE_LABELS[item]}
                         </option>
                       ))}
                     </select>
@@ -464,41 +467,66 @@ const canToggleSort = status !== 'shipped';
             <td class="order-col-actions" data-label="Thao tác">
               <div class="order-row-actions">
                 {order.status !== 'completed' && order.status !== 'cancelled' ? (
-                  <form method="post" data-busy>
-                    <input type="hidden" name="csrf" value={csrfToken} />
-                    <input type="hidden" name="intent" value="priority" />
-                    <input type="hidden" name="id" value={order.id} />
-                    <input type="hidden" name="priority" value={order.priority === 1 ? '0' : '1'} />
-                    <button
+                  <>
+                    <form method="post" data-busy>
+                      <input type="hidden" name="csrf" value={csrfToken} />
+                      <input type="hidden" name="intent" value="priority" />
+                      <input type="hidden" name="id" value={order.id} />
+                      <input type="hidden" name="priority" value={order.priority === 1 ? '0' : '1'} />
+                      <button
+                        class="order-priority-star"
+                        type="submit"
+                        data-on={order.priority === 1 ? 'true' : 'false'}
+                        data-keep-label="true"
+                        aria-label={order.priority === 1 ? `Bỏ ưu tiên đơn ${order.code}` : `Ưu tiên đơn ${order.code}`}
+                        title={order.priority === 1 ? 'Bỏ ưu tiên' : 'Ưu tiên'}
+                      >
+                        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                          <path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.62L12 2 9.19 8.62 2 9.24l5.46 4.73L5.82 21z"></path>
+                        </svg>
+                      </button>
+                    </form>
+                    <form method="post" data-busy>
+                      <input type="hidden" name="csrf" value={csrfToken} />
+                      <input type="hidden" name="intent" value="lukewarm" />
+                      <input type="hidden" name="id" value={order.id} />
+                      <input type="hidden" name="lukewarm" value={order.lukewarm === 1 ? '0' : '1'} />
+                      <button
+                        class="order-lukewarm-toggle"
+                        type="submit"
+                        data-on={order.lukewarm === 1 ? 'true' : 'false'}
+                        data-keep-label="true"
+                        aria-label={order.lukewarm === 1 ? `Bỏ hời hợt đơn ${order.code}` : `Đánh dấu hời hợt đơn ${order.code}`}
+                        title={order.lukewarm === 1 ? 'Bỏ đánh dấu hời hợt' : 'Hời hợt — không gửi vội'}
+                      >
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                          <path stroke-linecap="round" stroke-linejoin="round" d="M15.182 16.318A4.486 4.486 0 0 0 12.016 15a4.486 4.486 0 0 0-3.198 1.318M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM9.75 9.75c0 .414-.168.75-.375.75S9 10.164 9 9.75 9.168 9 9.375 9s.375.336.375.75Zm-.375 0h.008v.015h-.008V9.75Zm5.625 0c0 .414-.168.75-.375.75s-.375-.336-.375-.75.168-.75.375-.75.375.336.375.75Zm-.375 0h.008v.015h-.008V9.75Z" />
+                        </svg>
+                      </button>
+                    </form>
+                  </>
+                ) : (
+                  <>
+                    <span
                       class="order-priority-star"
-                      type="submit"
                       data-on={order.priority === 1 ? 'true' : 'false'}
-                      data-keep-label="true"
-                      aria-label={order.priority === 1 ? `Bỏ ưu tiên đơn ${order.code}` : `Ưu tiên đơn ${order.code}`}
-                      title={order.priority === 1 ? 'Bỏ ưu tiên' : 'Ưu tiên'}
+                      aria-hidden="true"
                     >
-                      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="16" height="16">
                         <path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.62L12 2 9.19 8.62 2 9.24l5.46 4.73L5.82 21z"></path>
                       </svg>
-                    </button>
-                  </form>
-                ) : (
-                  <span
-                    class="order-priority-star"
-                    data-on={order.priority === 1 ? 'true' : 'false'}
-                    aria-hidden="true"
-                  >
-                    <svg viewBox="0 0 24 24" width="16" height="16">
-                      <path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.62L12 2 9.19 8.62 2 9.24l5.46 4.73L5.82 21z"></path>
-                    </svg>
-                  </span>
+                    </span>
+                    <span
+                      class="order-lukewarm-toggle"
+                      data-on={order.lukewarm === 1 ? 'true' : 'false'}
+                      aria-hidden="true"
+                    >
+                      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.182 16.318A4.486 4.486 0 0 0 12.016 15a4.486 4.486 0 0 0-3.198 1.318M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM9.75 9.75c0 .414-.168.75-.375.75S9 10.164 9 9.75 9.168 9 9.375 9s.375.336.375.75Zm-.375 0h.008v.015h-.008V9.75Zm5.625 0c0 .414-.168.75-.375.75s-.375-.336-.375-.75.168-.75.375-.75.375.336.375.75Zm-.375 0h.008v.015h-.008V9.75Z" />
+                      </svg>
+                    </span>
+                  </>
                 )}
-                <a class="order-icon-btn is-view" href={routes.adminOrder(order.id)} aria-label={`Xem đơn ${order.code}`} title="Xem">
-                  <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
-                    <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z" />
-                    <circle cx="12" cy="12" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8" />
-                  </svg>
-                </a>
                 {zaloHref && (
                   <a
                     class="order-icon-btn is-zalo"
@@ -520,30 +548,56 @@ const canToggleSort = status !== 'shipped';
                     </svg>
                   </a>
                 )}
-                <a class="order-icon-btn is-duplicate" href={routes.adminOrderDuplicate(order.id)} aria-label={`Nhân bản đơn ${order.code}`} title="Nhân bản">
-                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="-10 -258 468 532" aria-hidden="true">
-                    <path d="M416 104H160v-320h179l77 77v243zm32-256-96-96H128v384h320v-288zM32-120H0v384h320v-80h-32v48H32V-88h48v-32H32z" fill="currentColor" />
-                  </svg>
-                </a>
-                {canBulkDelete ? (
-                  <form
-                    method="post"
-                    data-busy
-                    data-confirm-title={`Xóa đơn ${order.code}?`}
-                    data-confirm="Đơn sẽ bị xóa vĩnh viễn cùng các dòng sản phẩm và không khôi phục được. Nếu chỉ muốn bỏ đơn, hãy đổi trạng thái sang Hủy đơn."
-                    data-confirm-ok="Xóa"
-                    data-confirm-tone="danger"
+                <div class="order-more" data-order-more>
+                  <button
+                    class="order-icon-btn is-more"
+                    type="button"
+                    data-order-more-btn
+                    aria-expanded="false"
+                    aria-haspopup="menu"
+                    aria-label={`Thêm thao tác đơn ${order.code}`}
+                    title="Thêm thao tác"
                   >
-                    <input type="hidden" name="csrf" value={csrfToken} />
-                    <input type="hidden" name="intent" value="delete" />
-                    <input type="hidden" name="id" value={order.id} />
-                    <button class="order-icon-btn is-delete" type="submit" aria-label={`Xóa đơn ${order.code}`} title="Xóa">
-                      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0" />
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M6.75 12a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0ZM12.75 12a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0ZM18.75 12a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Z" />
+                    </svg>
+                  </button>
+                  <div class="order-more-menu" data-order-more-menu hidden role="menu">
+                    <a class="order-more-item" role="menuitem" href={routes.adminOrder(order.id)}>
+                      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+                        <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z" />
+                        <circle cx="12" cy="12" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8" />
                       </svg>
-                    </button>
-                  </form>
-                ) : null}
+                      <span>Xem đơn</span>
+                    </a>
+                    <a class="order-more-item" role="menuitem" href={routes.adminOrderDuplicate(order.id)}>
+                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="-10 -258 468 532" aria-hidden="true">
+                        <path d="M416 104H160v-320h179l77 77v243zm32-256-96-96H128v384h320v-288zM32-120H0v384h320v-80h-32v48H32V-88h48v-32H32z" fill="currentColor" />
+                      </svg>
+                      <span>Nhân bản</span>
+                    </a>
+                    {canBulkDelete ? (
+                      <form
+                        method="post"
+                        data-busy
+                        data-confirm-title={`Xóa đơn ${order.code}?`}
+                        data-confirm="Đơn sẽ bị xóa vĩnh viễn cùng các dòng sản phẩm và không khôi phục được. Nếu chỉ muốn bỏ đơn, hãy đổi trạng thái sang Hủy đơn."
+                        data-confirm-ok="Xóa"
+                        data-confirm-tone="danger"
+                      >
+                        <input type="hidden" name="csrf" value={csrfToken} />
+                        <input type="hidden" name="intent" value="delete" />
+                        <input type="hidden" name="id" value={order.id} />
+                        <button class="order-more-item is-danger" type="submit" role="menuitem">
+                          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0" />
+                          </svg>
+                          <span>Xóa đơn</span>
+                        </button>
+                      </form>
+                    ) : null}
+                  </div>
+                </div>
               </div>
             </td>
             {cardNote ? (

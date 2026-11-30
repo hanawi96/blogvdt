@@ -7,15 +7,18 @@ import { provinceLabel } from '../address/provinces';
 import { notTrashed } from '../posts/visibility';
 import { sourceLabel } from '../orders/staff';
 import {
+  DAY_CHART_RANGES,
   OVERVIEW_DAYS,
+  WIDEST_DAY_RANGE,
+  buildGrainSeries,
+  chartGrainFor,
   chartLegend,
-  dayChartLabels,
+  dayChartDays,
   dayWindows,
   describeDelta,
   fillDailySeries,
   mergeLeastProducts,
   mergeTopProducts,
-  overviewWindows,
   percentChange,
   todayHourWindows,
   type ChartRange,
@@ -24,6 +27,8 @@ import {
   type DashboardKpi,
   type DashboardRankItem,
   type DashboardTopProduct,
+  type DayChartGrain,
+  type DayChartRange,
 } from './metrics';
 
 const TOP_PRODUCTS = 10;
@@ -224,34 +229,27 @@ function mergeKeyedTotals(
 }
 
 function buildDayChart(
-  range: Extract<ChartRange, '7' | '30'>,
+  range: DayChartRange,
   windows: ReturnType<typeof dayWindows>,
   seriesRows: Awaited<ReturnType<typeof loadDailySeries>>,
   soldRows: { day: string; value: number }[],
 ): ChartSeries {
+  const grain = chartGrainFor(range) as DayChartGrain;
   const orderRows = seriesRows.map((row) => ({ day: row.day, value: row.orders }));
   const revenueRows = seriesRows.map((row) => ({ day: row.day, value: row.revenue }));
   const profitRows = seriesRows.map((row) => ({ day: row.day, value: row.profit }));
+  const orders = buildGrainSeries(windows.currentDays, windows.previousDays, orderRows, grain);
+  const revenue = buildGrainSeries(windows.currentDays, windows.previousDays, revenueRows, grain);
+  const profit = buildGrainSeries(windows.currentDays, windows.previousDays, profitRows, grain);
+  const sold = buildGrainSeries(windows.currentDays, windows.previousDays, soldRows, grain);
   return {
-    labels: dayChartLabels(windows.currentDays),
-    orders: {
-      current: fillDailySeries(windows.currentDays, orderRows),
-      previous: fillDailySeries(windows.previousDays, orderRows),
-    },
-    revenue: {
-      current: fillDailySeries(windows.currentDays, revenueRows),
-      previous: fillDailySeries(windows.previousDays, revenueRows),
-    },
-    profit: {
-      current: fillDailySeries(windows.currentDays, profitRows),
-      previous: fillDailySeries(windows.previousDays, profitRows),
-    },
-    sold: {
-      current: fillDailySeries(windows.currentDays, soldRows),
-      previous: fillDailySeries(windows.previousDays, soldRows),
-    },
+    labels: orders.labels,
+    orders: { current: orders.current, previous: orders.previous },
+    revenue: { current: revenue.current, previous: revenue.previous },
+    profit: { current: profit.current, previous: profit.previous },
+    sold: { current: sold.current, previous: sold.previous },
     legend: chartLegend(range),
-    grain: 'day',
+    grain,
   };
 }
 
@@ -435,9 +433,13 @@ function buildKpi(raw: Awaited<ReturnType<typeof loadPeriodKpi>>): DashboardKpi 
 
 export async function getDashboardOverview(db: AppDb, options: { admin: boolean; now?: number }) {
   const now = options.now ?? Date.now();
-  const windows = overviewWindows(now);
-  const win30 = dayWindows(30, now);
   const winToday = todayHourWindows(now);
+  /** Cùng nguồn cửa sổ cho KPI / chart / breakdown; series ngày nạp một lần từ kỳ rộng nhất. */
+  const dayWins = Object.fromEntries(
+    DAY_CHART_RANGES.map((range) => [range, dayWindows(dayChartDays(range), now)]),
+  ) as Record<DayChartRange, ReturnType<typeof dayWindows>>;
+  const widestKey = String(WIDEST_DAY_RANGE) as DayChartRange;
+  const widestPreviousStart = dayWins[widestKey].previousStart;
 
   if (!options.admin) {
     const postStats = await loadPosts(db);
@@ -451,6 +453,8 @@ export async function getDashboardOverview(db: AppDb, options: { admin: boolean;
     kpiToday,
     kpi7,
     kpi30,
+    kpi60,
+    kpi90,
     dailyRows,
     dailySoldRows,
     hourlyRows,
@@ -458,17 +462,23 @@ export async function getDashboardOverview(db: AppDb, options: { admin: boolean;
     breakdownToday,
     breakdown7,
     breakdown30,
+    breakdown60,
+    breakdown90,
   ] = await Promise.all([
     loadPeriodKpi(db, winToday.currentStart, winToday.previousStart),
-    loadPeriodKpi(db, windows.currentStart, windows.previousStart),
-    loadPeriodKpi(db, win30.currentStart, win30.previousStart),
-    loadDailySeries(db, win30.previousStart),
-    loadDailySoldSeries(db, win30.previousStart),
+    loadPeriodKpi(db, dayWins['7'].currentStart, dayWins['7'].previousStart),
+    loadPeriodKpi(db, dayWins['30'].currentStart, dayWins['30'].previousStart),
+    loadPeriodKpi(db, dayWins['60'].currentStart, dayWins['60'].previousStart),
+    loadPeriodKpi(db, dayWins['90'].currentStart, dayWins['90'].previousStart),
+    loadDailySeries(db, widestPreviousStart),
+    loadDailySoldSeries(db, widestPreviousStart),
     loadHourlySeries(db, winToday.previousStart),
     loadHourlySoldSeries(db, winToday.previousStart),
     loadBreakdown(db, winToday.currentStart),
-    loadBreakdown(db, windows.currentStart),
-    loadBreakdown(db, win30.currentStart),
+    loadBreakdown(db, dayWins['7'].currentStart),
+    loadBreakdown(db, dayWins['30'].currentStart),
+    loadBreakdown(db, dayWins['60'].currentStart),
+    loadBreakdown(db, dayWins['90'].currentStart),
   ]);
 
   return {
@@ -478,16 +488,22 @@ export async function getDashboardOverview(db: AppDb, options: { admin: boolean;
       today: buildKpi(kpiToday),
       '7': buildKpi(kpi7),
       '30': buildKpi(kpi30),
+      '60': buildKpi(kpi60),
+      '90': buildKpi(kpi90),
     } satisfies Record<ChartRange, DashboardKpi>,
     charts: {
       today: buildTodayChart(winToday, hourlyRows, hourlySoldRows),
-      '7': buildDayChart('7', windows, dailyRows, dailySoldRows),
-      '30': buildDayChart('30', win30, dailyRows, dailySoldRows),
+      '7': buildDayChart('7', dayWins['7'], dailyRows, dailySoldRows),
+      '30': buildDayChart('30', dayWins['30'], dailyRows, dailySoldRows),
+      '60': buildDayChart('60', dayWins['60'], dailyRows, dailySoldRows),
+      '90': buildDayChart('90', dayWins['90'], dailyRows, dailySoldRows),
     } satisfies Record<ChartRange, ChartSeries>,
     breakdowns: {
       today: breakdownToday,
       '7': breakdown7,
       '30': breakdown30,
+      '60': breakdown60,
+      '90': breakdown90,
     } satisfies Record<ChartRange, DashboardBreakdown>,
   };
 }

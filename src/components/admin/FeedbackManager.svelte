@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ADMIN_FLASH_MS } from '../../lib/admin-flash';
-  import { FEEDBACK_PIN_MAX } from '../../features/feedback/query';
+  import { FEEDBACK_PAGE_SIZE, FEEDBACK_PIN_MAX } from '../../features/feedback/query';
   import { uploadMedia } from './upload-media';
   import { routes } from '../../lib/routes';
 
@@ -20,7 +20,8 @@
     total: initialTotal,
     pinnedCount: initialPinned,
     page,
-    pageCount,
+    pageCount: initialPageCount,
+    pageSize = FEEDBACK_PAGE_SIZE,
   }: {
     csrf: string;
     items: FeedbackItem[];
@@ -28,11 +29,13 @@
     pinnedCount: number;
     page: number;
     pageCount: number;
+    pageSize?: number;
   } = $props();
 
   let items = $state<FeedbackItem[]>([...initialItems]);
   let total = $state(initialTotal);
   let pinnedCount = $state(initialPinned);
+  let pageCount = $state(initialPageCount);
   let busy = $state(false);
   let hot = $state(false);
   let progress = $state('');
@@ -124,8 +127,10 @@
       try {
         const media = await uploadMedia(csrf, file);
         const photo = await attachMedia(media.id, media.alt || 'Ảnh phản hồi mua hàng từ khách', media.width, media.height);
-        items = sortItems([{ ...photo, pinRank: photo.pinRank ?? null }, ...items]);
+        // Giữ đúng page size trên UI (tránh phình >12 sau khi tải thêm).
+        items = sortItems([{ ...photo, pinRank: photo.pinRank ?? null }, ...items]).slice(0, pageSize);
         total += 1;
+        pageCount = Math.max(1, Math.ceil(total / pageSize));
         added += 1;
       } catch (reason) {
         error = reason instanceof Error ? reason.message : 'Không tải được ảnh.';
@@ -244,6 +249,7 @@
     const removed = items.find((item) => item.id === id);
     items = items.filter((item) => item.id !== id);
     total = Math.max(0, total - 1);
+    pageCount = Math.max(1, Math.ceil(total / pageSize));
     if (removed?.pinRank != null) pinnedCount = Math.max(0, pinnedCount - 1);
     deleteDialog?.close();
     pendingDelete = null;

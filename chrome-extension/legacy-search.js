@@ -139,12 +139,19 @@ const ALIAS_TOKENS = {
   quan10: ['quan', '10'],
   quan11: ['quan', '11'],
   quan12: ['quan', '12'],
+
+  // —— Viết tắt / dính chữ hay gặp trong chat ——
+  tpct: ['can', 'tho'],
+  eana: ['ea', 'na'],
 };
 
 /** Typo hẹp cao nguyên / tên dễ viết sai (so khớp token, không thay query). */
 const SOFT_TOKEN_EQ = {
   than: ['thanh'],
   thanh: ['than'],
+  // «đứt hòa» → đức hòa (token ngắn <5 không qua edit-distance).
+  dut: ['duc'],
+  duc: ['dut'],
 };
 
 /** Mã viết tắt — chỉ khi cả cụm tỉnh = 1 token («tỉnh tb»). Đồng bộ legacy.ts. */
@@ -207,6 +214,7 @@ const SHORT_PROVINCE_CODES = {
   ct: ['can', 'tho'],
   st: ['can', 'tho'],
   haug: ['can', 'tho'],
+  tpct: ['can', 'tho'],
   hcm: ['ho', 'chi', 'minh'],
   sg: ['ho', 'chi', 'minh'],
   bd: ['ho', 'chi', 'minh'],
@@ -294,7 +302,10 @@ function stripProvince(text) {
 }
 
 function wordTokens(text) {
-  return text.split(' ').filter((token) => token.length > 0);
+  return text
+    .split(' ')
+    .map((token) => token.replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu, ''))
+    .filter((token) => token.length > 0);
 }
 
 /** «đắklắk» → dak+lak; «dakla» (cắt 1–2 ký tự) nếu chỉ khớp một tỉnh. */
@@ -359,7 +370,10 @@ function buildPlaceCompactSplits(entries) {
   const add = (parts) => {
     if (parts.length < 2 || parts.length > 3) return;
     const compact = parts.join('');
-    if (compact.length < 6 || ALIAS_TOKENS[compact]) return;
+    if (ALIAS_TOKENS[compact]) return;
+    // Cao nguyên ea/cu/krong: «eana» (4 ký tự) vẫn tách; chỗ khác giữ sàn 6.
+    const highland = parts[0] === 'ea' || parts[0] === 'cu' || parts[0] === 'krong';
+    if (compact.length < (highland ? 4 : 6)) return;
     const prev = seen.get(compact);
     if (prev === undefined) seen.set(compact, parts);
     else if (prev && prev.join(' ') !== parts.join(' ')) seen.set(compact, null);
@@ -618,8 +632,9 @@ function expandWardDistrictShortcuts(text) {
   const folded = loose(out);
   const hasNumberedDistrict = /\bquan\s+(?:[1-9]|1[0-2])\b/.test(folded);
   const hasProvince =
-    /\b(?:tinh|thanh pho|tp|hcm|tphcm|sai gon|sg|ho chi minh|ha noi|da nang|hai phong|can tho|hue)\b/.test(folded) ||
-    /\b(?:tỉnh|thành phố)\b/i.test(out);
+    /\b(?:tinh|thanh pho|tp|tpct|hcm|tphcm|sai gon|sg|ho chi minh|ha noi|da nang|hai phong|can tho|hue)\b/.test(
+      folded,
+    ) || /\b(?:tỉnh|thành phố)\b/i.test(out);
   if (hasNumberedDistrict && !hasProvince) {
     out = `${out.replace(/[,\s]+$/g, '')}, Thành phố Hồ Chí Minh`;
   }
@@ -657,10 +672,14 @@ function normalizeChatAddressQuery(raw) {
   text = expandWardDistrictShortcuts(text);
   // «Sơn.Ngũ Lão» / «Lão . Thuỷ» → phẩy; không đụng số nhà (12.5) hay P.5 đã mở.
   text = text.replace(/(?<=\p{L})\s*\.\s*(?=\p{L})/gu, ', ');
+  // «Móng Cái 1. Quảng Ninh» — dấu chấm sau số phường/xã.
+  text = text.replace(/(?<=\d)\s*\.\s*(?=\p{L})/gu, ', ');
   text = text
-    .replace(/^(?:đc|dc|địa\s*chỉ|dia\s*chi)\s*[:：-]?\s*/i, '')
+    .replace(/^(?:đc|dc|địa\s*chỉ|dia\s*chi|ở)\s*[:：-]?\s*/i, '')
     // Nhãn SĐT còn sót: «… tphcm đt» / «… dt».
     .replace(/\b(?:đt|dt|sđt|sdt)\b/gi, ' ')
+    // «tinh long an cũ» — bỏ «cũ» (địa giới cũ), không đưa vào token.
+    .replace(/(^|[^\p{L}0-9])(?:cũ|cu)(?=$|[^\p{L}0-9])/giu, '$1')
     .replace(/[|]+/g, ' ')
     .replace(/\s+/g, ' ')
     .replace(/\s+\p{L}\s*$/u, '')
@@ -960,9 +979,9 @@ function scoreEntry(entry, tokens) {
     fuzzyCost = hit.cost;
     const beforeHasPlace = before.some((token) => !isStreetToken(token));
     if (beforeHasPlace) {
-      // Chấp nhận tỉnh mới (alt) khi chat ghi An Giang thay vì Kiên Giang cũ.
+      // «… bình đường 3 dĩ an bình dương»: phần TRƯỚC = đường/xóm; chỉ cần phần SAU đủ tỉnh.
       if (!provinceFullyIn(after, entry)) return 0;
-      if (!restCoveredForEntry(rest, entry)) return 0;
+      if (!restCoveredForEntry(after, entry)) return 0;
       return 850 + entry.wardTokens.length * 10 + (entry.kind === 'old' ? 5 : 0) - fuzzyCost * FUZZY_COST_PER_EDIT;
     }
     score = 1000 + entry.wardTokens.length * 10 + (entry.kind === 'old' ? 5 : 0);

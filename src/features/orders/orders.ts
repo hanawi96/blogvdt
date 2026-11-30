@@ -34,6 +34,7 @@ import {
   canEditOrderProducts,
   capDiscount,
   isOrderSource,
+  isShipLaterFuture,
   orderLineSources,
   settleStaffTotal,
   staffOrderColumns,
@@ -44,12 +45,15 @@ import {
 } from './staff';
 import {
   canTransitionOrder,
+  fulfillStatusOf,
   isFulfillStatus,
   isOrderListFilter,
+  isOrderQueueMode,
   isOrderStatus,
   orderTransitionError,
   type FulfillStatus,
   type OrderListFilter,
+  type OrderQueueMode,
   type OrderStatus,
 } from './status';
 
@@ -344,7 +348,7 @@ function orderListWhere(filters: OrderListFilters) {
   if (filters.status === 'processing') {
     conditions.push(inArray(orders.status, ['confirmed', 'preparing', 'shipped']));
   } else if (filters.status === 'unshipped') {
-    // Hàng đợi in hàng ngày: chưa gửi / chờ gửi lại / gửi sau đã đến hạn (ẩn gửi sau còn xa).
+    // Hàng đợi in hàng ngày: chưa gửi / chờ gửi lại / gửi sau đã đến hạn (ẩn gửi sau còn xa). Hời hợt vẫn hiện (nền đỏ).
     conditions.push(
       or(
         eq(orders.fulfillStatus, 'reship'),
@@ -362,6 +366,12 @@ function orderListWhere(filters: OrderListFilters) {
     conditions.push(
       openShip,
       gt(orders.shipOn, todayStart),
+      or(isNull(orders.fulfillStatus), eq(orders.fulfillStatus, 'unshipped')),
+    );
+  } else if (filters.status === 'lukewarm') {
+    conditions.push(
+      openShip,
+      eq(orders.lukewarm, 1),
       or(isNull(orders.fulfillStatus), eq(orders.fulfillStatus, 'unshipped')),
     );
   } else if (filters.status === 'reship') {
@@ -429,41 +439,56 @@ export function extractTheTenNote(raw: string | null | undefined): string | null
 /**
  * Chip lưu ý thẻ tên cho các đơn còn phải gửi (chưa gửi + gửi sau).
  * Loại trừ «chờ gửi lại» (reship) và «đã gửi hàng». Gom lưu ý đơn + lưu ý từng dòng SP.
+ * Lọc «thẻ» ngay trên SQL — tránh inArray hàng trăm id (D1 tối đa ~100 bound params/câu).
  */
 export async function listTheTenTagNotes(db: AppDb, limit = ORDER_DAY_SCAN_MAX): Promise<OrderTagNote[]> {
   const pending = and(
     notInArray(orders.status, ['shipped', 'completed', 'cancelled']),
     or(isNull(orders.fulfillStatus), eq(orders.fulfillStatus, 'unshipped')),
   );
-  const rows = await db
-    .select({ id: orders.id, code: orders.code, note: orders.note, createdAt: orders.createdAt })
-    .from(orders)
-    .where(pending)
-    .orderBy(asc(orders.createdAt), asc(orders.id))
-    .limit(limit);
-  if (rows.length === 0) return [];
-  const ids = rows.map((row) => row.id);
-  const items = await db
-    .select({ orderId: orderItems.orderId, note: orderItems.note, sortOrder: orderItems.sortOrder, id: orderItems.id })
-    .from(orderItems)
-    .where(inArray(orderItems.orderId, ids))
-    .orderBy(asc(orderItems.sortOrder), asc(orderItems.id));
-  const itemNotes = new Map<number, string[]>();
-  for (const item of items) {
-    const list = itemNotes.get(item.orderId) ?? [];
-    list.push(item.note ?? '');
-    itemNotes.set(item.orderId, list);
+  const noteLike = `%${ORDER_TAG_THE_TEN_MATCH.note}%`;
+  const [orderNoteRows, itemNoteRows] = await Promise.all([
+    db
+      .select({ id: orders.id, code: orders.code, note: orders.note, createdAt: orders.createdAt })
+      .from(orders)
+      .where(and(pending, sql`ifnull(${orders.note}, '') like ${noteLike}`))
+      .orderBy(asc(orders.createdAt), asc(orders.id))
+      .limit(limit),
+    db
+      .select({
+        orderId: orders.id,
+        code: orders.code,
+        note: orderItems.note,
+        createdAt: orders.createdAt,
+        sortOrder: orderItems.sortOrder,
+        itemId: orderItems.id,
+      })
+      .from(orderItems)
+      .innerJoin(orders, eq(orderItems.orderId, orders.id))
+      .where(and(pending, sql`ifnull(${orderItems.note}, '') like ${noteLike}`))
+      .orderBy(asc(orders.createdAt), asc(orders.id), asc(orderItems.sortOrder), asc(orderItems.id))
+      .limit(limit),
+  ]);
+  type Seed = { orderId: number; code: string; text: string; createdAt: number; tie: number };
+  const seeds: Seed[] = [];
+  for (const row of orderNoteRows) {
+    const text = extractTheTenNote(row.note);
+    if (text) seeds.push({ orderId: row.id, code: row.code, text, createdAt: row.createdAt, tie: -1 });
   }
-  const chips: OrderTagNote[] = [];
-  for (const row of rows) {
-    const orderNote = extractTheTenNote(row.note);
-    if (orderNote) chips.push({ orderId: row.id, code: row.code, text: orderNote });
-    for (const note of itemNotes.get(row.id) ?? []) {
-      const tag = extractTheTenNote(note);
-      if (tag) chips.push({ orderId: row.id, code: row.code, text: tag });
+  for (const row of itemNoteRows) {
+    const text = extractTheTenNote(row.note);
+    if (text) {
+      seeds.push({
+        orderId: row.orderId,
+        code: row.code,
+        text,
+        createdAt: row.createdAt,
+        tie: row.sortOrder * 1_000_000 + row.itemId,
+      });
     }
   }
-  return chips;
+  seeds.sort((a, b) => a.createdAt - b.createdAt || a.orderId - b.orderId || a.tie - b.tie);
+  return seeds.slice(0, limit).map(({ orderId, code, text }) => ({ orderId, code, text }));
 }
 
 export async function listOrders(
@@ -496,6 +521,7 @@ export async function listOrders(
         source: orders.source,
         priority: orders.priority,
         compensation: orders.compensation,
+        lukewarm: orders.lukewarm,
         shipOn: orders.shipOn,
         shippingFee: orders.shippingFee,
         shippingCost: orders.shippingCost,
@@ -623,6 +649,7 @@ export async function getOrder(db: AppDb, id: number) {
       source: orders.source,
       priority: orders.priority,
       compensation: orders.compensation,
+      lukewarm: orders.lukewarm,
       shipOn: orders.shipOn,
       shippingFee: orders.shippingFee,
       shippingCost: orders.shippingCost,
@@ -917,7 +944,82 @@ export async function updateOrderFulfillStatus(
   return { ok: true };
 }
 
-// Bật ưu tiên thì bỏ gửi sau (hai cờ không dùng cùng lúc).
+/** Chế độ hiện trên select dưới mã đơn (ưu tiên shipped/reship → hời hợt → gửi sau → chưa gửi). */
+export function orderQueueModeOf(
+  order: {
+    status: string;
+    fulfillStatus: string | null;
+    lukewarm: number;
+    shipOn: number | null;
+  },
+  now = Date.now(),
+): OrderQueueMode | null {
+  const fulfill = fulfillStatusOf(order);
+  if (!fulfill) return null;
+  if (fulfill === 'shipped') return 'shipped';
+  if (fulfill === 'reship') return 'reship';
+  if (order.lukewarm === 1) return 'lukewarm';
+  if (isShipLaterFuture(order.shipOn, now)) return 'later';
+  return 'unshipped';
+}
+
+/** Đổi chế độ hàng đợi từ select list: fulfill + cờ hời hợt / gửi sau. */
+export async function updateOrderQueueMode(
+  db: AppDb,
+  id: number,
+  mode: OrderQueueMode,
+  opts?: { shipOnYmd?: string; now?: number },
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const now = opts?.now ?? Date.now();
+  if (!isOrderQueueMode(mode)) return { ok: false, error: 'Trạng thái giao không hợp lệ.' };
+  const current = await getOrder(db, id);
+  if (!current) return { ok: false, error: 'Không tìm thấy đơn hàng.' };
+  if (!canEditOrderProducts(current.status)) return { ok: false, error: 'Đơn đã kết thúc, không sửa được.' };
+
+  if (mode === 'shipped' || mode === 'reship') {
+    const result = await updateOrderFulfillStatus(db, id, mode, now);
+    if (!result.ok) return result;
+    if (current.lukewarm === 1) {
+      await db.update(orders).set({ lukewarm: 0, updatedAt: now }).where(eq(orders.id, id));
+    }
+    return { ok: true };
+  }
+
+  if (mode === 'unshipped') {
+    const result = await updateOrderFulfillStatus(db, id, 'unshipped', now);
+    if (!result.ok) return result;
+    await db
+      .update(orders)
+      .set({ lukewarm: 0, shipOn: null, updatedAt: now })
+      .where(eq(orders.id, id));
+    return { ok: true };
+  }
+
+  if (mode === 'lukewarm') {
+    const result = await updateOrderFulfillStatus(db, id, 'unshipped', now);
+    if (!result.ok) return result;
+    await db
+      .update(orders)
+      .set({ lukewarm: 1, priority: 0, updatedAt: now })
+      .where(eq(orders.id, id));
+    return { ok: true };
+  }
+
+  // later — bắt buộc chọn ngày (modal list).
+  const ymd = (opts?.shipOnYmd ?? '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return { ok: false, error: 'Chọn ngày dự kiến gửi.' };
+  const shipOn = Date.parse(`${ymd}T00:00:00+07:00`);
+  if (!Number.isFinite(shipOn)) return { ok: false, error: 'Ngày gửi sau không hợp lệ.' };
+  const result = await updateOrderFulfillStatus(db, id, 'unshipped', now);
+  if (!result.ok) return result;
+  await db
+    .update(orders)
+    .set({ shipOn, lukewarm: 0, priority: 0, updatedAt: now })
+    .where(eq(orders.id, id));
+  return { ok: true };
+}
+
+// Bật ưu tiên thì bỏ gửi sau và hời hợt (không dùng cùng lúc).
 export async function updateOrderPriority(
   db: AppDb,
   id: number,
@@ -928,12 +1030,38 @@ export async function updateOrderPriority(
   if (!current) return { ok: false, error: 'Không tìm thấy đơn hàng.' };
   if (!canEditOrderProducts(current.status)) return { ok: false, error: 'Đơn đã kết thúc, không sửa được.' };
   const next = priority ? 1 : 0;
-  if (current.priority === next && !(priority && current.shipOn !== null)) return { ok: true };
+  const needsClearShip = priority && current.shipOn !== null;
+  const needsClearLukewarm = priority && current.lukewarm === 1;
+  if (current.priority === next && !needsClearShip && !needsClearLukewarm) return { ok: true };
   await db
     .update(orders)
     .set({
       priority: next,
-      ...(priority ? { shipOn: null } : {}),
+      ...(priority ? { shipOn: null, lukewarm: 0 } : {}),
+      updatedAt: now,
+    })
+    .where(eq(orders.id, id));
+  return { ok: true };
+}
+
+/** Bật hời hợt thì bỏ ưu tiên. Đơn vẫn nằm trong «Chưa gửi hàng» (nền đỏ). */
+export async function updateOrderLukewarm(
+  db: AppDb,
+  id: number,
+  lukewarm: boolean,
+  now = Date.now(),
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const current = await getOrder(db, id);
+  if (!current) return { ok: false, error: 'Không tìm thấy đơn hàng.' };
+  if (!canEditOrderProducts(current.status)) return { ok: false, error: 'Đơn đã kết thúc, không sửa được.' };
+  const next = lukewarm ? 1 : 0;
+  const needsClearPriority = lukewarm && current.priority === 1;
+  if (current.lukewarm === next && !needsClearPriority) return { ok: true };
+  await db
+    .update(orders)
+    .set({
+      lukewarm: next,
+      ...(lukewarm ? { priority: 0 } : {}),
       updatedAt: now,
     })
     .where(eq(orders.id, id));
@@ -1326,6 +1454,7 @@ export async function createStaffOrder(
           depositAmount,
           priority: flags.priority ? 1 : 0,
           compensation: flags.compensation ? 1 : 0,
+          lukewarm: flags.lukewarm ? 1 : 0,
           shipOn: flags.shipOn,
           shippingFee: collected.shippingFee,
           shippingCost: snapshot?.shippingCost ?? 0,
@@ -1445,6 +1574,7 @@ export async function updateStaffOrder(
           depositAmount,
           priority: flags.priority ? 1 : 0,
           compensation: flags.compensation ? 1 : 0,
+          lukewarm: flags.lukewarm ? 1 : 0,
           shipOn: flags.shipOn,
           shippingFee: collected.shippingFee,
           shippingCost: snapshot.shippingCost,
@@ -1593,6 +1723,7 @@ export async function updateStaffOrderMeta(
         depositAmount,
         priority: flags.priority ? 1 : 0,
         compensation: flags.compensation ? 1 : 0,
+        lukewarm: flags.lukewarm ? 1 : 0,
         shipOn: flags.shipOn,
         shippingFee: collected.shippingFee,
         shippingCost: snapshot ? snapshot.shippingCost : current.shippingCost,

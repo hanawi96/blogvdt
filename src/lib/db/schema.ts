@@ -390,6 +390,8 @@ export const orders = sqliteTable(
     priority: integer('priority').notNull().default(0),
     // Gửi bù: không thu tiền; không tính thống kê (doanh thu, số đơn, lãi, SL bán).
     compensation: integer('compensation').notNull().default(0),
+    // Hời hợt: khách chốt nhưng chưa chắc (khó liên lạc) — vẫn trong chưa gửi, nền đỏ trên list.
+    lukewarm: integer('lukewarm').notNull().default(0),
     // Ngày dự kiến gửi (mốc 00:00 giờ Việt Nam). Có giá trị và đơn chưa gửi thì là «Gửi sau».
     shipOn: integer('ship_on'),
     shippingFee: integer('shipping_fee').notNull().default(0),
@@ -434,10 +436,12 @@ export const orders = sqliteTable(
     check('orders_deposit_amount_check', sql`${table.depositAmount} >= 0`),
     check('orders_priority_check', sql`${table.priority} in (0, 1)`),
     check('orders_compensation_check', sql`${table.compensation} in (0, 1)`),
+    check('orders_lukewarm_check', sql`${table.lukewarm} in (0, 1)`),
     check('orders_shipping_fee_check', sql`${table.shippingFee} >= 0`),
     check('orders_shipping_cost_check', sql`${table.shippingCost} >= 0`),
     index('orders_priority_idx').on(table.priority, table.createdAt),
     index('orders_list_idx').on(table.priority, table.createdAt, table.id),
+    index('orders_lukewarm_idx').on(table.lukewarm, table.createdAt),
     index('orders_fulfill_status_idx').on(table.fulfillStatus),
     index('orders_shipped_at_idx').on(table.shippedAt, table.id),
     index('orders_invoice_exported_at_idx').on(table.invoiceExportedAt, table.shippedAt, table.id),

@@ -3,13 +3,16 @@ import {
   canTransitionOrder,
   fulfillStatusOf,
   isOrderListFilter,
+  isOrderQueueMode,
   isOrderStatus,
   orderCounts,
   orderShippedAgoLabel,
   orderShippedBadgeLabel,
+  ORDER_QUEUE_MODES,
   ORDER_STATUSES,
 } from './status';
 import {
+  extractTheTenNote,
   groupOrdersByCreatedDay,
   orderAdminQuery,
   orderListPayment,
@@ -17,6 +20,7 @@ import {
   orderListStatus,
   orderListTag,
   orderMatchesTheTenTag,
+  orderQueueModeOf,
   orderSearchTerm,
   ORDER_TAG_THE_TEN,
 } from './orders';
@@ -84,15 +88,30 @@ describe('đơn hàng', () => {
   it('bộ lọc list chỉ nhận trạng thái giao hàng', () => {
     expect(isOrderListFilter('unshipped')).toBe(true);
     expect(isOrderListFilter('later')).toBe(true);
+    expect(isOrderListFilter('lukewarm')).toBe(true);
     expect(isOrderListFilter('new')).toBe(false);
     expect(orderListStatus(null)).toBe('unshipped');
     expect(orderListStatus(undefined)).toBe('unshipped');
     expect(orderListStatus('all')).toBe('');
     expect(orderListStatus('')).toBe('');
     expect(orderListStatus('shipped')).toBe('shipped');
+    expect(orderListStatus('lukewarm')).toBe('lukewarm');
     expect(orderListStatus('reship')).toBe('reship');
     expect(orderListStatus('processing')).toBe('processing');
     expect(orderListStatus('new')).toBe('unshipped');
+  });
+
+  it('select dưới mã đơn nhận đủ chế độ hàng đợi', () => {
+    expect(ORDER_QUEUE_MODES).toEqual(['unshipped', 'shipped', 'reship', 'later', 'lukewarm']);
+    expect(isOrderQueueMode('later')).toBe(true);
+    expect(isOrderQueueMode('priority')).toBe(false);
+    const base = { status: 'new', fulfillStatus: null as string | null, lukewarm: 0, shipOn: null as number | null };
+    expect(orderQueueModeOf(base)).toBe('unshipped');
+    expect(orderQueueModeOf({ ...base, lukewarm: 1 })).toBe('lukewarm');
+    expect(orderQueueModeOf({ ...base, fulfillStatus: 'shipped', status: 'shipped' })).toBe('shipped');
+    expect(orderQueueModeOf({ ...base, fulfillStatus: 'reship' })).toBe('reship');
+    const future = Date.parse('2099-01-01T00:00:00+07:00');
+    expect(orderQueueModeOf({ ...base, shipOn: future })).toBe('later');
   });
 
   it('có ô tìm và không chỉ định status → mặc định tất cả trạng thái', () => {
@@ -175,6 +194,14 @@ describe('đơn hàng', () => {
         items: [{ productName: 'Mix charm', note: null }],
       }),
     ).toBe(false);
+  });
+
+  it('extractTheTenNote lấy phần trước dấu phẩy khi có chữ thẻ', () => {
+    expect(extractTheTenNote('thẻ tròn Minh Thư')).toBe('thẻ tròn Minh Thư');
+    expect(extractTheTenNote('thẻ ngựa S1 - Tuệ An, bỏ bi bạc')).toBe('thẻ ngựa S1 - Tuệ An');
+    expect(extractTheTenNote('thẻ: Bé Na')).toBe('thẻ: Bé Na');
+    expect(extractTheTenNote('Giao buổi chiều')).toBeNull();
+    expect(extractTheTenNote('')).toBeNull();
   });
 
   it('nhóm đơn theo ngày đặt Việt Nam, ngày xa nhất trước', () => {

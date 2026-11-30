@@ -9,14 +9,26 @@ export type DashboardPeriod = (typeof DASHBOARD_PERIODS)[number];
 export const DEFAULT_PERIOD: DashboardPeriod = 7;
 
 /** Kỳ lọc biểu đồ xu hướng trên tổng quan. */
-export const CHART_RANGES = ['today', '7', '30'] as const;
+export const CHART_RANGES = ['today', '7', '30', '60', '90'] as const;
 export type ChartRange = (typeof CHART_RANGES)[number];
+/** Kỳ theo ngày lịch VN (không gồm «hôm nay» theo giờ). */
+export const DAY_CHART_RANGES = ['7', '30', '60', '90'] as const;
+export type DayChartRange = (typeof DAY_CHART_RANGES)[number];
+export type DayWindowDays = 7 | 30 | 60 | 90;
 export const DEFAULT_CHART_RANGE: ChartRange = '7';
+/** Cửa sổ ngày rộng nhất — một query series đủ cho mọi kỳ ngày + kỳ trước. */
+export const WIDEST_DAY_RANGE: DayWindowDays = 90;
 export const CHART_RANGE_OPTIONS: ReadonlyArray<{ value: ChartRange; label: string }> = [
   { value: 'today', label: 'Hôm nay' },
   { value: '7', label: '7 ngày' },
   { value: '30', label: '30 ngày' },
+  { value: '60', label: '60 ngày' },
+  { value: '90', label: '90 ngày' },
 ];
+
+export function dayChartDays(range: DayChartRange): DayWindowDays {
+  return Number(range) as DayWindowDays;
+}
 
 export function readPeriod(value: string | null): DashboardPeriod {
   const days = Number(value);
@@ -44,7 +56,7 @@ const HOURS_24 = Array.from({ length: 24 }, (_, hour) => String(hour).padStart(2
 
 /** N ngày lịch VN gần nhất (gồm hôm nay) vs N ngày liền trước. */
 export function dayWindows(
-  days: 7 | 30,
+  days: DayWindowDays,
   now = Date.now(),
 ): {
   currentStart: number;
@@ -92,8 +104,149 @@ export function todayHourWindows(now = Date.now()): {
 
 export function chartLegend(range: ChartRange): { current: string; previous: string } {
   if (range === 'today') return { current: 'Hôm nay', previous: 'Hôm qua' };
-  if (range === '7') return { current: '7 ngày gần nhất', previous: '7 ngày trước đó' };
-  return { current: '30 ngày gần nhất', previous: '30 ngày trước đó' };
+  return { current: `${range} ngày gần nhất`, previous: `${range} ngày trước đó` };
+}
+
+/** Độ chi tiết trục X — kỳ dài thì grain thô hơn để còn ~12–45 điểm. */
+export type ChartGrain = 'hour' | 'day' | 'week' | 'month' | 'quarter';
+export type DayChartGrain = Exclude<ChartGrain, 'hour'>;
+
+/** Ngưỡng số ngày → grain (mở rộng được 180 / 1–5 năm). */
+export function chartGrainForDays(days: number): DayChartGrain {
+  if (days <= 60) return 'day';
+  if (days <= 180) return 'week';
+  if (days <= 730) return 'month';
+  return 'quarter';
+}
+
+export function chartGrainFor(range: ChartRange): ChartGrain {
+  if (range === 'today') return 'hour';
+  return chartGrainForDays(Number(range));
+}
+
+const GRAIN_UNIT_VI: Record<ChartGrain, string> = {
+  hour: 'giờ',
+  day: 'ngày',
+  week: 'tuần',
+  month: 'tháng',
+  quarter: 'quý',
+};
+
+export function grainUnitLabel(grain: ChartGrain): string {
+  return GRAIN_UNIT_VI[grain];
+}
+
+export type ChartBucket = {
+  key: string;
+  label: string;
+  days: string[];
+};
+
+function parseChartYmd(value: string): VnDayParts | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const year = Number(value.slice(0, 4));
+  const month = Number(value.slice(5, 7));
+  const day = Number(value.slice(8, 10));
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return { year, month, day };
+}
+
+function pad2(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+function dayAxisLabel(ymd: string): string {
+  const parts = parseChartYmd(ymd);
+  if (!parts) return ymd;
+  return `${pad2(parts.day)}/${pad2(parts.month)}`;
+}
+
+/** Thứ Hai đầu tuần (lịch Gregorian / ISO-like Mon–Sun) của một ngày YYYY-MM-DD. */
+export function weekStartYmd(ymd: string): string {
+  const parts = parseChartYmd(ymd);
+  if (!parts) return ymd;
+  const dow = new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay();
+  const offset = (dow + 6) % 7;
+  return vnYmd(vnAddDays(parts, -offset));
+}
+
+function dayBucketKey(ymd: string, grain: DayChartGrain): string {
+  if (grain === 'day') return ymd;
+  if (grain === 'week') return weekStartYmd(ymd);
+  const parts = parseChartYmd(ymd);
+  if (!parts) return ymd;
+  if (grain === 'month') return `${parts.year}-${pad2(parts.month)}`;
+  const quarter = Math.ceil(parts.month / 3);
+  return `${parts.year}-Q${quarter}`;
+}
+
+function bucketAxisLabel(key: string, grain: DayChartGrain, firstDay: string): string {
+  if (grain === 'day' || grain === 'week') return dayAxisLabel(grain === 'week' ? key : firstDay);
+  if (grain === 'month') {
+    const year = key.slice(0, 4);
+    const month = key.slice(5, 7);
+    return `${month}/${year}`;
+  }
+  const year = key.slice(0, 4);
+  const q = key.slice(6);
+  return `Q${q}/${year}`;
+}
+
+/** Gom danh sách ngày liên tiếp thành bucket theo grain (giữ thứ tự thời gian). */
+export function buildChartBuckets(days: readonly string[], grain: DayChartGrain): ChartBucket[] {
+  if (days.length === 0) return [];
+  if (grain === 'day') {
+    return days.map((day) => ({ key: day, label: dayAxisLabel(day), days: [day] }));
+  }
+  const buckets: ChartBucket[] = [];
+  for (const day of days) {
+    const key = dayBucketKey(day, grain);
+    const last = buckets[buckets.length - 1];
+    if (last && last.key === key) {
+      last.days.push(day);
+      continue;
+    }
+    buckets.push({ key, label: bucketAxisLabel(key, grain, day), days: [day] });
+  }
+  return buckets;
+}
+
+/** Cộng giá trị theo ngày vào từng bucket. */
+export function aggregateByBuckets(
+  buckets: readonly ChartBucket[],
+  rows: ReadonlyArray<{ day: string; value: number }>,
+): number[] {
+  const map = new Map(rows.map((row) => [row.day, row.value]));
+  return buckets.map((bucket) => bucket.days.reduce((sum, day) => sum + (map.get(day) ?? 0), 0));
+}
+
+/** Cắt/pad series kỳ trước về đúng số bucket kỳ hiện tại (khớp theo thứ tự). */
+export function alignSeriesLength(values: readonly number[], length: number): number[] {
+  if (values.length === length) return [...values];
+  if (values.length > length) return values.slice(0, length);
+  return [...values, ...Array.from({ length: length - values.length }, () => 0)];
+}
+
+/**
+ * Dựng nhãn + series hiện tại/kỳ trước từ danh sách ngày và grain.
+ * Kỳ trước căn theo index bucket (cùng độ dài với kỳ hiện tại).
+ */
+export function buildGrainSeries(
+  currentDays: readonly string[],
+  previousDays: readonly string[],
+  rows: ReadonlyArray<{ day: string; value: number }>,
+  grain: DayChartGrain,
+): { labels: string[]; current: number[]; previous: number[] } {
+  const currentBuckets = buildChartBuckets(currentDays, grain);
+  const previousBuckets = buildChartBuckets(previousDays, grain);
+  const current = aggregateByBuckets(currentBuckets, rows);
+  const previous = alignSeriesLength(aggregateByBuckets(previousBuckets, rows), current.length);
+  return {
+    labels: currentBuckets.map((bucket) => bucket.label),
+    current,
+    previous,
+  };
 }
 
 export type ChartSeries = {
@@ -105,7 +258,7 @@ export type ChartSeries = {
   /** Số sản phẩm đã bán (order_items + đơn legacy), cùng phạm vi KPI sold. */
   sold: { current: number[]; previous: number[] };
   legend: { current: string; previous: string };
-  grain: 'hour' | 'day';
+  grain: ChartGrain;
 };
 
 export type DashboardRankItem = {
@@ -133,14 +286,12 @@ export type DashboardBreakdown = {
 
 export function chartEmptyHint(range: ChartRange): string {
   if (range === 'today') return 'Chưa có đơn hôm nay.';
-  if (range === '7') return 'Chưa có đơn trong 7 ngày gần nhất.';
-  return 'Chưa có đơn trong 30 ngày gần nhất.';
+  return `Chưa có đơn trong ${range} ngày gần nhất.`;
 }
 
 export function kpiTitle(range: ChartRange): string {
   if (range === 'today') return 'Chỉ số hôm nay';
-  if (range === '7') return 'Chỉ số 7 ngày gần nhất';
-  return 'Chỉ số 30 ngày gần nhất';
+  return `Chỉ số ${range} ngày gần nhất`;
 }
 
 export type DashboardKpi = {
@@ -159,7 +310,7 @@ export type DashboardKpi = {
 };
 
 export function dayChartLabels(days: readonly string[]): string[] {
-  return days.map((day) => `${day.slice(8, 10)}/${day.slice(5, 7)}`);
+  return days.map((day) => dayAxisLabel(day));
 }
 
 /** Điền 0 cho khóa thiếu; giữ đúng thứ tự `keys`. */

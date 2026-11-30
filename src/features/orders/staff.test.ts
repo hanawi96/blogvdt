@@ -78,6 +78,19 @@ describe('đơn nhân viên nhập', () => {
     const free = readStaffFlags({ payState: 'cod', source: 'zalo', priority: '', compensation: '', shipLater: 'on', shipOn: '2026-10-25', shippingFee: '16.000', freeShip: 'on' });
     expect(free.ok && free.flags).toMatchObject({ source: 'zalo', payState: 'cod', paymentMethod: 'cod', priority: false, shippingFee: 0, depositAmount: 0, shipOn: Date.parse('2026-10-25T00:00:00+07:00') });
     expect(readStaffFlags({ payState: 'cod', source: 'zalo', priority: 'on', compensation: '', shipLater: 'on', shipOn: '2026-10-25', shippingFee: '', freeShip: '' }).ok).toBe(false);
+    expect(readStaffFlags({ payState: 'cod', source: 'zalo', priority: 'on', compensation: '', lukewarm: 'on', shipLater: '', shipOn: '', shippingFee: '', freeShip: '' }).ok).toBe(false);
+    const lukewarm = readStaffFlags({
+      payState: 'cod',
+      source: 'facebook',
+      priority: '',
+      compensation: '',
+      lukewarm: 'on',
+      shipLater: '',
+      shipOn: '',
+      shippingFee: '0',
+      freeShip: 'on',
+    });
+    expect(lukewarm.ok && lukewarm.flags).toMatchObject({ lukewarm: true, priority: false, source: 'facebook' });
     expect(readStaffFlags({ payState: 'paid', source: '', priority: '', compensation: '', shipLater: '', shipOn: '', shippingFee: '', freeShip: '' }).ok).toBe(false);
     expect(readStaffFlags({ payState: 'deposit', source: 'tiktok', priority: '', compensation: '', shipLater: 'on', shipOn: '', shippingFee: '', freeShip: '' }).ok).toBe(false);
     const deposit = readStaffFlags({

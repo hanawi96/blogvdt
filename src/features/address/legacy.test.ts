@@ -574,4 +574,45 @@ describe('đổi địa chỉ 3 cấp sang 2 cấp', () => {
       newText: 'Xã Đức Bình · Tỉnh Đắk Lắk',
     });
   });
+
+  it('chat thực: đường trước xã / TPCT / eana / đứt hòa / Móng Cái 1.', () => {
+    const diAn = wardNamed('Thành phố Hồ Chí Minh', 'Phường Dĩ An');
+    const binhThuy = wardNamed('Thành phố Cần Thơ', 'Phường Bình Thủy');
+    const eaNa = wardNamed('Tỉnh Đắk Lắk', 'Xã Ea Na');
+    const anNinh = wardNamed('Tỉnh Tây Ninh', 'Xã An Ninh');
+    const mongCai1 = wardNamed('Tỉnh Quảng Ninh', 'Phường Móng Cái 1');
+    expect(diAn && binhThuy && eaNa && anNinh && mongCai1).toBeTruthy();
+
+    const diAnChat = searchLegacyAddress(
+      rows,
+      mapping,
+      '34/1A bế văn đàn bình đường 3 dĩ an bình Dương',
+    );
+    expect(diAnChat.items.some((item) => item.wardCode === diAn?.wardCode)).toBe(true);
+    expect(diAnChat.items[0]?.line.toLowerCase()).toMatch(/34\/1a|bế văn|binh đường/i);
+
+    const tpct = searchLegacyAddress(
+      rows,
+      mapping,
+      '108/27  đường Trần Quang Diệu , Phường Bình Thuỷ ,TPCT',
+    );
+    expect(tpct.items.some((item) => item.wardCode === binhThuy?.wardCode)).toBe(true);
+
+    const eana = searchLegacyAddress(rows, mapping, 'Xóm 3, quỳnh ngọc 1, eana, Đắk Lắk');
+    expect(eana.items.some((item) => item.wardCode === eaNa?.wardCode)).toBe(true);
+
+    const locGiang = searchLegacyAddress(
+      rows,
+      mapping,
+      'Ở ấp lộc hòa xã lộc giang huyện đứt hòa tinh long an cũ',
+    );
+    expect(locGiang.items.some((item) => item.wardCode === anNinh?.wardCode)).toBe(true);
+
+    const mongCai = searchLegacyAddress(
+      rows,
+      mapping,
+      'Khu phố tràng vĩ. Phường Móng Cái 1. Quảng Ninh',
+    );
+    expect(mongCai.items.some((item) => item.wardCode === mongCai1?.wardCode)).toBe(true);
+  });
 });

@@ -57,12 +57,13 @@ const values = {
 };
 const flagForm: StaffFlagForm = sourceOrder
   ? {
-      // Nhân bản là đơn bình thường: thanh toán về COD; bỏ ưu tiên / gửi bù / gửi sau; phí ship về mặc định như đơn mới.
+      // Nhân bản là đơn bình thường: thanh toán về COD; bỏ ưu tiên / gửi bù / hời hợt / gửi sau; phí ship về mặc định như đơn mới.
       ...staffFlagForm(sourceOrder),
       payState: 'cod',
       depositAmount: '',
       priority: false,
       compensation: false,
+      lukewarm: false,
       shipLater: false,
       shipOn: '',
       shippingFee: defaultShippingFee,
@@ -73,6 +74,7 @@ const flagForm: StaffFlagForm = sourceOrder
       source: '',
       priority: false,
       compensation: false,
+      lukewarm: false,
       shipLater: false,
       shipOn: '',
       shippingFee: defaultShippingFee,
@@ -101,6 +103,7 @@ if (Astro.request.method === 'POST') {
   flagForm.source = read('source');
   flagForm.priority = read('priority') === 'on';
   flagForm.compensation = read('compensation') === 'on';
+  flagForm.lukewarm = read('lukewarm') === 'on';
   flagForm.shipLater = read('shipLater') === 'on';
   flagForm.shipOn = read('shipOn');
   flagForm.shippingFee = read('shippingFee');
@@ -111,6 +114,7 @@ if (Astro.request.method === 'POST') {
     ...flagForm,
     priority: flagForm.priority ? 'on' : '',
     compensation: flagForm.compensation ? 'on' : '',
+    lukewarm: flagForm.lukewarm ? 'on' : '',
     shipLater: flagForm.shipLater ? 'on' : '',
     freeShip: flagForm.freeShip ? 'on' : '',
     depositAmount: flagForm.depositAmount,

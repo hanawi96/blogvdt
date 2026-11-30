@@ -60,6 +60,9 @@
     return Math.ceil(n / 10);
   });
 
+  /** Ẩn chấm khi dày — vẫn giữ line + hit/hover. */
+  const showDots = $derived(labels.length <= 40 && (points.step === 0 || points.step >= 10));
+
   function showLabel(index: number): boolean {
     const last = labels.length - 1;
     return index === 0 || index === last || index % labelStep === 0;
@@ -97,6 +100,38 @@
   );
 
   const tipW = $derived(unit === 'money' ? 148 : 118);
+
+  /** Tọa độ X trong hệ viewBox (đúng khi SVG scale width:100%). */
+  function pointerSvgX(event: PointerEvent, svg: SVGSVGElement): number | null {
+    const ctm = svg.getScreenCTM();
+    if (!ctm) return null;
+    const pt = svg.createSVGPoint();
+    pt.x = event.clientX;
+    pt.y = event.clientY;
+    return pt.matrixTransform(ctm.inverse()).x;
+  }
+
+  /** Điểm gần nhất theo trục X — tránh hit-rect chồng nhau gây giật giữa 2 ngày. */
+  function nearestIndex(svgX: number): number | null {
+    const n = labels.length;
+    if (n === 0) return null;
+    if (n === 1 || points.step <= 0) return 0;
+    const raw = (svgX - pad.left) / points.step;
+    return Math.max(0, Math.min(n - 1, Math.round(raw)));
+  }
+
+  function onPlotPointerMove(event: PointerEvent) {
+    const svg = (event.currentTarget as SVGRectElement).ownerSVGElement;
+    if (!svg) return;
+    const x = pointerSvgX(event, svg);
+    if (x === null) return;
+    const next = nearestIndex(x);
+    if (next !== hover) hover = next;
+  }
+
+  function onPlotPointerLeave() {
+    hover = null;
+  }
 </script>
 
 <div class="trend-chart">
@@ -110,23 +145,16 @@
     <path class="trend-line is-cur" d={pathOf(points.current)} fill="none" />
 
     {#each points.current as pt, index}
-      <circle
-        class="trend-dot"
-        class:is-active={hover === index}
-        cx={pt.x}
-        cy={pt.y}
-        r={hover === index ? 4.5 : 3}
-        role="presentation"
-      />
-      <rect
-        class="trend-hit"
-        x={pt.x - Math.max(12, points.step / 2)}
-        y={pad.top}
-        width={Math.max(24, points.step)}
-        height={innerH}
-        onpointerenter={() => (hover = index)}
-        onpointerleave={() => (hover = null)}
-      />
+      {#if showDots || hover === index}
+        <circle
+          class="trend-dot"
+          class:is-active={hover === index}
+          cx={pt.x}
+          cy={pt.y}
+          r={hover === index ? 4.5 : 3}
+          role="presentation"
+        />
+      {/if}
       {#if showLabel(index)}
         <text class="trend-label" x={pt.x} y={height - 8} text-anchor="middle">{labels[index]}</text>
       {/if}
@@ -144,6 +172,16 @@
         <text x="10" y="30">Trước {tipValue(prev.value)}</text>
       </g>
     {/if}
+
+    <rect
+      class="trend-hit"
+      x={pad.left}
+      y={pad.top}
+      width={innerW}
+      height={innerH}
+      onpointermove={onPlotPointerMove}
+      onpointerleave={onPlotPointerLeave}
+    />
   </svg>
 
   <ul class="trend-legend">

@@ -73,6 +73,7 @@
   const depositAmount = document.querySelector('[data-deposit-amount]');
   const priorityEl = document.querySelector('[data-priority]');
   const compensationEl = document.querySelector('[data-compensation]');
+  const lukewarmEl = document.querySelector('[data-lukewarm]');
   const shipLaterEl = document.querySelector('[data-ship-later]');
   const shipDateBox = document.querySelector('[data-ship-date]');
   const shipOnEl = document.querySelector('[data-ship-on]');
@@ -274,6 +275,7 @@
       source: source instanceof HTMLInputElement ? source.value : '',
       priority: priorityEl instanceof HTMLInputElement && priorityEl.checked,
       compensation: compensationEl instanceof HTMLInputElement && compensationEl.checked,
+      lukewarm: lukewarmEl instanceof HTMLInputElement && lukewarmEl.checked,
       shipLater: shipLaterEl instanceof HTMLInputElement && shipLaterEl.checked,
       shipOn: shipOnEl instanceof HTMLInputElement ? shipOnEl.value : '',
       shippingFee: shipFeeEl instanceof HTMLInputElement ? shipFeeEl.value : '',
@@ -291,7 +293,7 @@
     if (String(payload.note || '').trim()) return true;
     if (String(payload.orderTotal || '').replace(/\D/g, '')) return true;
     if (String(payload.discountCode || '').trim() || String(payload.discountExtra || '').replace(/\D/g, '')) return true;
-    if (payload.priority || payload.compensation || payload.shipLater || payload.freeShip) return true;
+    if (payload.priority || payload.compensation || payload.lukewarm || payload.shipLater || payload.freeShip) return true;
     return false;
   }
 
@@ -376,6 +378,7 @@
         source: sourceForChannel(hostChannel) || '',
         priority: false,
         compensation: false,
+        lukewarm: false,
         shipLater: false,
         shipOn: '',
         freeShip: false,
@@ -444,6 +447,7 @@
         source: draft.source || sourceForChannel(hostChannel) || '',
         priority: Boolean(draft.priority),
         compensation: Boolean(draft.compensation),
+        lukewarm: Boolean(draft.lukewarm),
         shipLater: Boolean(draft.shipLater),
         shipOn: draft.shipOn || '',
         freeShip: Boolean(draft.freeShip),
@@ -780,6 +784,7 @@
     autoSource = '';
     if (priorityEl instanceof HTMLInputElement) priorityEl.checked = Boolean(flags.priority);
     if (compensationEl instanceof HTMLInputElement) compensationEl.checked = Boolean(flags.compensation);
+    if (lukewarmEl instanceof HTMLInputElement) lukewarmEl.checked = Boolean(flags.lukewarm);
     if (shipLaterEl instanceof HTMLInputElement) shipLaterEl.checked = Boolean(flags.shipLater);
     if (shipOnEl instanceof HTMLInputElement) shipOnEl.value = String(flags.shipOn || '');
     if (freeShipEl instanceof HTMLInputElement) freeShipEl.checked = Boolean(flags.freeShip);
@@ -2187,8 +2192,15 @@
     return 'Nhận hàng thanh toán';
   }
 
+  /** Nhãn size gửi khách — 4kg thêm ghi chú trừ hao. */
+  function formatConfirmSize(weight) {
+    const size = String(weight || '').trim();
+    if (!size) return '';
+    return /^4\s*kg$/i.test(size) ? `${size} (sẽ làm trừ hao)` : size;
+  }
+
   /**
-   * @param {{ name?: string, phone?: string, address?: string, note?: string, lines?: Array<{ name?: string, quantity?: string|number, weight?: string, note?: string }>, payValue?: string, payable?: number, ship?: number, free?: boolean }} parts
+   * @param {{ name?: string, phone?: string, address?: string, note?: string, lines?: Array<{ name?: string, quantity?: string|number, weight?: string, note?: string }>, payValue?: string, payable?: number, ship?: number, free?: boolean, depositAmount?: number|string }} parts
    */
   function formatConfirmMessages(parts) {
     const name = String(parts.name || '').trim();
@@ -2199,7 +2211,7 @@
     const productLines = (Array.isArray(parts.lines) ? parts.lines : [])
       .map((line, index) => {
         const qty = Number(line.quantity) > 0 ? Number(line.quantity) : 1;
-        const size = String(line.weight || '').trim();
+        const size = formatConfirmSize(line.weight);
         const lineNote = String(line.note || '').trim();
         const partsLine = [`${index + 1}. ${line.name || 'Sản phẩm'}`, `SL: ${qty} chiếc`];
         if (size) partsLine.push(`Size: ${size}`);
@@ -2214,6 +2226,15 @@
       : ship > 0
         ? `${compactVnd(payable)} (gồm ship ${compactVnd(ship)})`
         : compactVnd(payable);
+    const deposit = moneyOf(parts.depositAmount);
+    const payLines =
+      payValue === 'deposit' && deposit > 0
+        ? [
+            `- Tổng tiền: ${totalPart}`,
+            `- Đã cọc: ${compactVnd(deposit)}`,
+            `- Còn thanh toán: ${compactVnd(Math.max(0, payable - deposit))}`,
+          ]
+        : [`- Tổng tiền: ${totalPart}`, `- Thanh toán: ${payStateLabel(payValue)}`];
     const msg1 = [
       '—— XÁC NHẬN THÔNG TIN ——',
       '',
@@ -2226,8 +2247,7 @@
       '- Địa chỉ sau xác nhập:',
       address || '(chưa có địa chỉ)',
       '',
-      `- Tổng tiền: ${totalPart}`,
-      `- Thanh toán: ${payStateLabel(payValue)}`,
+      ...payLines,
       ...(orderNote ? ['', `- Lưu ý đơn: ${orderNote}`] : []),
     ].join('\n');
     const msg2 = 'Phiền c kiểm tra và xác nhận thông tin giúp em với nha để em lưu đơn lại chị ha';
@@ -2254,6 +2274,7 @@
       payable: payState.payable,
       ship: payState.ship,
       free: payState.free,
+      depositAmount: depositAmount instanceof HTMLInputElement ? depositAmount.value : '',
     });
   }
 
@@ -2279,6 +2300,7 @@
       payable,
       ship,
       free,
+      depositAmount: flags.depositAmount || 0,
     });
   }
 
@@ -2891,14 +2913,31 @@
       const depositOn = pay instanceof HTMLInputElement && pay.value === 'deposit';
       show(depositBox, depositOn);
       const later = shipLaterEl instanceof HTMLInputElement && shipLaterEl.checked;
+      const lukewarmOn = lukewarmEl instanceof HTMLInputElement && lukewarmEl.checked;
+      const priorityOn = priorityEl instanceof HTMLInputElement && priorityEl.checked;
       show(shipDateBox, later);
-      if (priorityEl instanceof HTMLInputElement) priorityEl.disabled = later && !priorityEl.checked;
-      if (shipLaterEl instanceof HTMLInputElement) shipLaterEl.disabled = priorityEl instanceof HTMLInputElement && priorityEl.checked && !later;
+      if (priorityOn && lukewarmEl instanceof HTMLInputElement) lukewarmEl.checked = false;
+      if (priorityOn && shipLaterEl instanceof HTMLInputElement) shipLaterEl.checked = false;
+      if (lukewarmOn && priorityEl instanceof HTMLInputElement) priorityEl.checked = false;
+      if (later && priorityEl instanceof HTMLInputElement) priorityEl.checked = false;
+      if (priorityEl instanceof HTMLInputElement) {
+        priorityEl.disabled =
+          ((shipLaterEl instanceof HTMLInputElement && shipLaterEl.checked) ||
+            (lukewarmEl instanceof HTMLInputElement && lukewarmEl.checked)) &&
+          !priorityEl.checked;
+      }
+      if (shipLaterEl instanceof HTMLInputElement) {
+        shipLaterEl.disabled = priorityEl instanceof HTMLInputElement && priorityEl.checked && !shipLaterEl.checked;
+      }
+      if (lukewarmEl instanceof HTMLInputElement) {
+        lukewarmEl.disabled = priorityEl instanceof HTMLInputElement && priorityEl.checked && !lukewarmEl.checked;
+      }
       paintPay();
     };
     payStatesEl?.addEventListener('change', syncFlags);
     compensationEl?.addEventListener('change', syncFlags);
     priorityEl?.addEventListener('change', syncFlags);
+    lukewarmEl?.addEventListener('change', syncFlags);
     shipLaterEl?.addEventListener('change', syncFlags);
     freeShipEl?.addEventListener('change', () => paintPay({ syncFreeShip: false }));
     shipFeeEl?.addEventListener('input', () => {
@@ -3027,6 +3066,7 @@
       source: source instanceof HTMLInputElement ? source.value : '',
       priority: priorityEl instanceof HTMLInputElement && priorityEl.checked,
       compensation: compensationEl instanceof HTMLInputElement && compensationEl.checked,
+      lukewarm: lukewarmEl instanceof HTMLInputElement && lukewarmEl.checked,
       shipLater: shipLaterEl instanceof HTMLInputElement && shipLaterEl.checked,
       shipOn: shipOnEl instanceof HTMLInputElement ? shipOnEl.value : '',
       shippingFee: shipFeeEl instanceof HTMLInputElement ? shipFeeEl.value : '',

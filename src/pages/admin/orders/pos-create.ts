@@ -86,6 +86,7 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
     source: asString(body.source),
     priority: asBool(body.priority) ? 'on' : '',
     compensation: asBool(body.compensation) ? 'on' : '',
+    lukewarm: asBool(body.lukewarm) ? 'on' : '',
     shipLater: asBool(body.shipLater) ? 'on' : '',
     shipOn: asString(body.shipOn),
     shippingFee: asString(body.shippingFee),

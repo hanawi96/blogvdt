@@ -1555,16 +1555,16 @@ body.is-auth .panel-status:not([hidden]) {
 
 .flag-chips {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.35rem;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.3rem;
 }
 
 .flag-chips .preset {
   width: 100%;
   justify-content: center;
   box-sizing: border-box;
-  padding: 0.42rem 0.3rem;
-  font-size: 0.78rem;
+  padding: 0.42rem 0.2rem;
+  font-size: 0.75rem;
   text-align: center;
 }
 

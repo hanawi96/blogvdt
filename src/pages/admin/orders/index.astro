@@ -6,7 +6,7 @@ import { mutationError } from '../../../features/auth/session';
 import { orderCreatedRange } from '../../../features/orders/order';
 import OrderListPanel from '../../../components/admin/OrderListPanel.astro';
 import OrderPeriodSummary from '../../../components/admin/OrderPeriodSummary.astro';
-import { deleteOrder, listOrderDayBuckets, listOrders, listTheTenTagNotes, ORDER_TAG_THE_TEN, orderAdminQuery, orderListPayment, orderListSort, orderListSource, orderListStatus, orderListTag, orderPanelQuery, pendingUnshippedSummary, updateOrderFulfillStatus, updateOrderPriority, type OrderDayBucket, type OrderTagNote } from '../../../features/orders/orders';
+import { deleteOrder, listOrderDayBuckets, listOrders, listTheTenTagNotes, ORDER_TAG_THE_TEN, orderAdminQuery, orderListPayment, orderListSort, orderListSource, orderListStatus, orderListTag, orderPanelQuery, pendingUnshippedSummary, updateOrderLukewarm, updateOrderPriority, updateOrderQueueMode, type OrderDayBucket, type OrderTagNote } from '../../../features/orders/orders';
 import { ORDER_PAYMENT_FILTERS } from '../../../features/orders/payment';
 import {
   loadOrderPeriodStats,
@@ -14,7 +14,7 @@ import {
   type PosTodayStats,
 } from '../../../features/orders/pos-today-stats';
 import { ORDER_SOURCES } from '../../../features/orders/staff';
-import { isFulfillStatus, ORDER_LIST_FILTERS } from '../../../features/orders/status';
+import { isOrderQueueMode, ORDER_LIST_FILTERS } from '../../../features/orders/status';
 import { createDb } from '../../../lib/db/client';
 import { getDbBinding } from '../../../lib/cloudflare/env';
 import { formatOrderDateFilterLabel, vnLastNDaysRange, vnMonthRange, vnTodayParts, vnTodayRange, vnYesterdayRange } from '../../../lib/datetime';
@@ -90,14 +90,34 @@ if (Astro.request.method === 'POST') {
       }),
       303,
     );
-  } else if (intent === 'fulfill') {
-    const next = form.get('fulfill');
-    if (typeof next !== 'string' || !isFulfillStatus(next)) {
+  } else if (intent === 'lukewarm') {
+    const on = form.get('lukewarm') === '1';
+    const db = createDb(getDbBinding());
+    const result = await updateOrderLukewarm(db, id, on);
+    return Astro.redirect(
+      orderAdminQuery({
+        query,
+        status,
+        source,
+        payment,
+        from,
+        to,
+        tag,
+        sort,
+        page: Number.isInteger(page) ? page : 1,
+        notice: result.ok ? (on ? 'lukewarm-on' : 'lukewarm-off') : 'lukewarm-error',
+      }),
+      303,
+    );
+  } else if (intent === 'queue' || intent === 'fulfill') {
+    const next = form.get('queue') ?? form.get('fulfill');
+    const shipOnYmd = typeof form.get('shipOn') === 'string' ? String(form.get('shipOn')) : '';
+    if (typeof next !== 'string' || !isOrderQueueMode(next)) {
       Astro.response.status = 422;
       loadError = 'Trạng thái giao không hợp lệ.';
     } else {
       const db = createDb(getDbBinding());
-      const result = await updateOrderFulfillStatus(db, id, next);
+      const result = await updateOrderQueueMode(db, id, next, { shipOnYmd });
       return Astro.redirect(
         orderAdminQuery({
           query,
@@ -109,7 +129,7 @@ if (Astro.request.method === 'POST') {
           tag,
           sort,
           page: Number.isInteger(page) ? page : 1,
-          notice: result.ok ? 'status' : 'status-error',
+          notice: result.ok ? 'status' : result.error === 'Chọn ngày dự kiến gửi.' ? 'ship-later-date' : 'status-error',
         }),
         303,
       );
@@ -254,12 +274,16 @@ const shippedPanelHref =
   )}
   {notice === 'priority-on' && <p class="mb-4 text-primary-strong" role="status" data-admin-flash>Đã gắn ưu tiên.</p>}
   {notice === 'priority-off' && <p class="mb-4 text-primary-strong" role="status" data-admin-flash>Đã bỏ ưu tiên.</p>}
+  {notice === 'lukewarm-on' && <p class="mb-4 text-primary-strong" role="status" data-admin-flash>Đã đánh dấu hời hợt (nền đỏ).</p>}
+  {notice === 'lukewarm-off' && <p class="mb-4 text-primary-strong" role="status" data-admin-flash>Đã bỏ đánh dấu hời hợt.</p>}
   {notice === 'status' && <p class="mb-4 text-primary-strong" role="status" data-admin-flash>Đã cập nhật trạng thái.</p>}
   {notice === 'edited' && <p class="mb-4 text-primary-strong" role="status" data-admin-flash>Đã cập nhật đơn hàng.</p>}
   {notice === 'missing' && <p class="error-text mb-4" role="alert" data-admin-flash>Không tìm thấy đơn hàng cần xóa.</p>}
   {notice === 'bulk-error' && <p class="error-text mb-4" role="alert" data-admin-flash>Không thực hiện được thao tác hàng loạt. Thử lại.</p>}
   {notice === 'priority-error' && <p class="error-text mb-4" role="alert" data-admin-flash>Không đổi được ưu tiên. Đơn có thể đã kết thúc.</p>}
+  {notice === 'lukewarm-error' && <p class="error-text mb-4" role="alert" data-admin-flash>Không đổi được hời hợt. Đơn có thể đã kết thúc.</p>}
   {notice === 'status-error' && <p class="error-text mb-4" role="alert" data-admin-flash>Không đổi được trạng thái. Kiểm tra bước chuyển hợp lệ.</p>}
+  {notice === 'ship-later-date' && <p class="error-text mb-4" role="alert" data-admin-flash>Chọn ngày dự kiến gửi khi chuyển sang «Gửi sau».</p>}
 
   <OrderPeriodSummary
     stats={periodSummary}
@@ -458,6 +482,40 @@ const shippedPanelHref =
       </>
     ) : null
   }
+  <dialog
+    id="order-ship-later-dialog"
+    class="order-ship-later-dialog"
+    aria-labelledby="order-ship-later-dialog-title"
+    data-order-ship-later-dialog
+    data-csrf={session.csrfToken}
+  >
+    <form class="order-ship-later-dialog-card" method="post" data-order-ship-later-form>
+      <input type="hidden" name="csrf" value={session.csrfToken} />
+      <input type="hidden" name="intent" value="queue" />
+      <input type="hidden" name="queue" value="later" />
+      <input type="hidden" name="id" value="" data-order-ship-later-id />
+      <header class="order-ship-later-dialog-head">
+        <h2 id="order-ship-later-dialog-title">Chọn ngày gửi sau</h2>
+        <button class="order-ship-later-dialog-close" type="button" data-order-ship-later-close aria-label="Đóng">×</button>
+      </header>
+      <div class="order-ship-later-dialog-body">
+        <label class="block">
+          <span class="od-label">Ngày dự kiến gửi</span>
+          <input class="field" type="date" name="shipOn" required data-order-ship-later-date />
+        </label>
+        <div class="order-ship-later-presets" role="group" aria-label="Chọn nhanh số ngày">
+          {[7, 14, 30, 45, 60].map((days) => (
+            <button class="btn" type="button" data-order-ship-later-preset={days}>{days} ngày</button>
+          ))}
+        </div>
+        <p class="order-ship-later-error" data-order-ship-later-error hidden>Chọn ngày dự kiến gửi.</p>
+      </div>
+      <footer class="order-ship-later-dialog-foot">
+        <button class="btn" type="button" data-order-ship-later-close>Hủy</button>
+        <button class="btn btn-primary" type="submit">Xác nhận</button>
+      </footer>
+    </form>
+  </dialog>
   <dialog id="order-export-dialog" class="order-export-dialog" aria-labelledby="order-export-dialog-title" data-order-export-dialog data-csrf={session.csrfToken}>
     <div class="order-export-dialog-card">
       <header class="order-export-dialog-head">
@@ -482,6 +540,11 @@ const shippedPanelHref =
       <div class="order-export-list" data-order-export-list>
         <p class="order-export-empty" data-order-export-empty>Chưa có file export.</p>
       </div>
+      <nav class="order-export-pager" data-order-export-pager hidden aria-label="Phân trang lịch sử export">
+        <button class="btn" type="button" data-order-export-prev>Trước</button>
+        <span class="order-export-pager-status" data-order-export-page-status>Trang 1/1</span>
+        <button class="btn" type="button" data-order-export-next>Sau</button>
+      </nav>
       <p class="order-export-status" data-order-export-status hidden role="status"></p>
       <div class="order-export-skipped" data-order-export-skipped hidden>
         <h3 data-order-export-skipped-title>Đơn bị bỏ qua</h3>
@@ -523,15 +586,21 @@ const shippedPanelHref =
   const cache = new Map<string, string>();
   const inflight = new Map<string, Promise<string>>();
   let navSeq = 0;
-  /** Gom chip thẻ tên: bấm lần lượt → clipboard nhiều dòng. */
-  const tagNoteBatch: { id: string; text: string }[] = [];
-  const tagNoteBatchIds = new Set<string>();
+  /** Gom chip thẻ tên: bấm lần lượt → clipboard nhiều dòng. Khóa theo đơn + nội dung (1 đơn nhiều thẻ). */
+  const tagNoteBatch: { key: string; text: string }[] = [];
+  const tagNoteBatchKeys = new Set<string>();
+  function tagNoteChipKey(chip: HTMLElement): string {
+    const orderId = (chip.dataset.orderId ?? '').trim();
+    const text = (chip.dataset.text ?? '').trim();
+    if (!text) return '';
+    return orderId ? `${orderId}\u0000${text}` : text;
+  }
   function syncTagNoteBatchUi() {
     if (!(board instanceof HTMLElement)) return;
     for (const chip of board.querySelectorAll('[data-tag-note-copy]')) {
       if (!(chip instanceof HTMLElement)) continue;
-      const id = chip.dataset.orderId ?? '';
-      if (id && tagNoteBatchIds.has(id)) {
+      const key = tagNoteChipKey(chip);
+      if (key && tagNoteBatchKeys.has(key)) {
         chip.dataset.copied = '1';
         chip.title = `Đã gom (${tagNoteBatch.length}) — bấm chip khác để thêm`;
       } else {
@@ -544,7 +613,7 @@ const shippedPanelHref =
   }
   function clearTagNoteBatch() {
     tagNoteBatch.length = 0;
-    tagNoteBatchIds.clear();
+    tagNoteBatchKeys.clear();
     syncTagNoteBatchUi();
   }
 
@@ -838,11 +907,11 @@ const shippedPanelHref =
       const one = el?.closest('[data-tag-note-copy]');
       if (!(one instanceof HTMLElement)) return;
       const text = (one.dataset.text ?? '').trim();
-      const id = (one.dataset.orderId ?? '').trim() || text;
-      if (!text || !id) return;
-      if (!tagNoteBatchIds.has(id)) {
-        tagNoteBatchIds.add(id);
-        tagNoteBatch.push({ id, text });
+      const key = tagNoteChipKey(one);
+      if (!text || !key) return;
+      if (!tagNoteBatchKeys.has(key)) {
+        tagNoteBatchKeys.add(key);
+        tagNoteBatch.push({ key, text });
       }
       const payload = tagNoteBatch.map((item) => item.text).join('\n');
       void navigator.clipboard?.writeText(payload).then(() => {
@@ -943,8 +1012,22 @@ const shippedPanelHref =
   const exportEmpty = document.querySelector('[data-order-export-empty]');
   const exportSelectAll = document.querySelector('[data-order-export-select-all]');
   const exportDeleteSelected = document.querySelector('[data-order-export-delete-selected]');
+  const exportPager = document.querySelector('[data-order-export-pager]');
+  const exportPageStatus = document.querySelector('[data-order-export-page-status]');
+  const exportPrevBtn = document.querySelector('[data-order-export-prev]');
+  const exportNextBtn = document.querySelector('[data-order-export-next]');
   const exportCsrf =
     exportDialog instanceof HTMLElement ? (exportDialog.dataset.csrf ?? '') : '';
+  const EXPORT_PAGE_SIZE = 10;
+  type ExportListItem = {
+    id: number;
+    filename: string;
+    orderCount: number;
+    downloaded: boolean;
+    createdLabel: string;
+  };
+  let exportItems: ExportListItem[] = [];
+  let exportPage = 1;
 
   function setExportStatus(text: string, tone: 'ok' | 'err' | 'info' = 'info') {
     if (!(exportStatus instanceof HTMLElement)) return;
@@ -977,6 +1060,10 @@ const shippedPanelHref =
     }
   }
 
+  function exportPageCount() {
+    return Math.max(1, Math.ceil(exportItems.length / EXPORT_PAGE_SIZE));
+  }
+
   function syncExportDeleteBtn() {
     if (!(exportDeleteSelected instanceof HTMLButtonElement) || !(exportList instanceof HTMLElement)) return;
     const n = exportList.querySelectorAll<HTMLInputElement>('input[data-order-export-id]:checked').length;
@@ -984,23 +1071,30 @@ const shippedPanelHref =
     exportDeleteSelected.textContent = n > 0 ? `Xóa đã chọn (${n})` : 'Xóa đã chọn';
   }
 
-  function renderExportItems(
-    items: {
-      id: number;
-      filename: string;
-      orderCount: number;
-      downloaded: boolean;
-      createdLabel: string;
-    }[],
-  ) {
+  function syncExportPager() {
+    const pages = exportPageCount();
+    exportPage = Math.min(Math.max(1, exportPage), pages);
+    if (exportPager instanceof HTMLElement) exportPager.hidden = exportItems.length <= EXPORT_PAGE_SIZE;
+    if (exportPageStatus instanceof HTMLElement) {
+      exportPageStatus.textContent =
+        exportItems.length > 0 ? `Trang ${exportPage}/${pages} · ${exportItems.length} file` : 'Trang 1/1';
+    }
+    if (exportPrevBtn instanceof HTMLButtonElement) exportPrevBtn.disabled = exportPage <= 1;
+    if (exportNextBtn instanceof HTMLButtonElement) exportNextBtn.disabled = exportPage >= pages;
+  }
+
+  function renderExportPage() {
     if (!(exportList instanceof HTMLElement)) return;
     for (const node of exportList.querySelectorAll('[data-order-export-row]')) node.remove();
-    if (exportEmpty instanceof HTMLElement) exportEmpty.hidden = items.length > 0;
+    if (exportEmpty instanceof HTMLElement) exportEmpty.hidden = exportItems.length > 0;
     if (exportSelectAll instanceof HTMLInputElement) {
       exportSelectAll.checked = false;
       exportSelectAll.indeterminate = false;
     }
-    for (const item of items) {
+    syncExportPager();
+    const start = (exportPage - 1) * EXPORT_PAGE_SIZE;
+    const pageItems = exportItems.slice(start, start + EXPORT_PAGE_SIZE);
+    for (const item of pageItems) {
       const row = document.createElement('article');
       row.className = 'order-export-row';
       row.dataset.orderExportRow = '1';
@@ -1036,16 +1130,22 @@ const shippedPanelHref =
     syncExportDeleteBtn();
   }
 
-  async function refreshExportHistory() {
+  function setExportItems(items: ExportListItem[], opts?: { keepPage?: boolean }) {
+    exportItems = items;
+    if (!opts?.keepPage) exportPage = 1;
+    renderExportPage();
+  }
+
+  async function refreshExportHistory(opts?: { keepPage?: boolean }) {
     setExportStatus('Đang tải lịch sử…');
     try {
       const response = await fetch(EXPORTS, { credentials: 'same-origin', headers: { accept: 'application/json' } });
       if (!response.ok) throw new Error('list failed');
       const data = (await response.json()) as {
         ok?: boolean;
-        items?: { id: number; filename: string; orderCount: number; downloaded: boolean; createdLabel: string }[];
+        items?: ExportListItem[];
       };
-      renderExportItems(data.items ?? []);
+      setExportItems(data.items ?? [], opts);
       setExportStatus('');
     } catch {
       setExportStatus('Không tải được lịch sử export.', 'err');
@@ -1118,7 +1218,7 @@ const shippedPanelHref =
       URL.revokeObjectURL(url);
       const first = response.headers.get('x-export-first-download') === '1';
       const shipped = Number(response.headers.get('x-export-shipped-count') || '0');
-      await refreshExportHistory();
+      await refreshExportHistory({ keepPage: true });
       if (first) {
         setExportStatus(`Đã tải ${filename}${shipped > 0 ? ` · đánh dấu ${shipped} đơn đã gửi hàng` : ''}.`, 'ok');
         cache.clear();
@@ -1145,7 +1245,7 @@ const shippedPanelHref =
       setExportStatus(data?.error || 'Không xóa được file.', 'err');
       return;
     }
-    await refreshExportHistory();
+    await refreshExportHistory({ keepPage: true });
     setExportStatus(`Đã xóa ${data.count ?? ids.length} file.`, 'ok');
   }
 
@@ -1179,6 +1279,20 @@ const shippedPanelHref =
     exportDialog.addEventListener('click', (event) => {
       const button = event.target instanceof Element ? event.target.closest('button') : null;
       if (!(button instanceof HTMLButtonElement)) return;
+      if (button.hasAttribute('data-order-export-prev')) {
+        if (exportPage > 1) {
+          exportPage -= 1;
+          renderExportPage();
+        }
+        return;
+      }
+      if (button.hasAttribute('data-order-export-next')) {
+        if (exportPage < exportPageCount()) {
+          exportPage += 1;
+          renderExportPage();
+        }
+        return;
+      }
       const downloadId = Number(button.dataset.orderExportDownload);
       if (Number.isInteger(downloadId) && downloadId > 0) {
         void downloadExport(downloadId, button);
@@ -1390,12 +1504,97 @@ const shippedPanelHref =
       applyPageChecks();
     };
 
+    const shipLaterDialog = document.querySelector('[data-order-ship-later-dialog]');
+    const shipLaterForm = document.querySelector('[data-order-ship-later-form]');
+    const shipLaterIdInput = document.querySelector('[data-order-ship-later-id]');
+    const shipLaterDateInput = document.querySelector('[data-order-ship-later-date]');
+    const shipLaterError = document.querySelector('[data-order-ship-later-error]');
+
+    function shipLaterYmdAfter(days: number): string {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Ho_Chi_Minh',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).formatToParts(new Date());
+      const y = Number(parts.find((p) => p.type === 'year')?.value);
+      const m = Number(parts.find((p) => p.type === 'month')?.value);
+      const d = Number(parts.find((p) => p.type === 'day')?.value);
+      const next = new Date(Date.UTC(y, m - 1, d + days));
+      return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}-${String(next.getUTCDate()).padStart(2, '0')}`;
+    }
+
+    function syncShipLaterPresets() {
+      if (!(shipLaterDateInput instanceof HTMLInputElement)) return;
+      for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-order-ship-later-preset]')) {
+        const days = Number(btn.dataset.orderShipLaterPreset);
+        const match = Number.isInteger(days) && shipLaterDateInput.value === shipLaterYmdAfter(days);
+        btn.setAttribute('aria-pressed', match ? 'true' : 'false');
+      }
+    }
+
+    function openShipLaterModal(orderId: string) {
+      if (!(shipLaterDialog instanceof HTMLDialogElement)) return;
+      if (shipLaterIdInput instanceof HTMLInputElement) shipLaterIdInput.value = orderId;
+      if (shipLaterDateInput instanceof HTMLInputElement) {
+        shipLaterDateInput.value = shipLaterYmdAfter(0);
+        shipLaterDateInput.min = shipLaterYmdAfter(0);
+      }
+      if (shipLaterError instanceof HTMLElement) shipLaterError.hidden = true;
+      syncShipLaterPresets();
+      shipLaterDialog.showModal();
+    }
+
+    function closeShipLaterModal() {
+      if (shipLaterDialog instanceof HTMLDialogElement && shipLaterDialog.open) shipLaterDialog.close();
+    }
+
+    if (shipLaterDialog instanceof HTMLDialogElement) {
+      for (const close of shipLaterDialog.querySelectorAll('[data-order-ship-later-close]')) {
+        close.addEventListener('click', () => closeShipLaterModal());
+      }
+      shipLaterDialog.addEventListener('click', (event) => {
+        if (event.target !== shipLaterDialog) return;
+        const box = shipLaterDialog.getBoundingClientRect();
+        const inside =
+          event.clientX >= box.left &&
+          event.clientX <= box.right &&
+          event.clientY >= box.top &&
+          event.clientY <= box.bottom;
+        if (!inside) closeShipLaterModal();
+      });
+      shipLaterDialog.addEventListener('click', (event) => {
+        const btn = event.target instanceof Element ? event.target.closest('[data-order-ship-later-preset]') : null;
+        if (!(btn instanceof HTMLButtonElement) || !(shipLaterDateInput instanceof HTMLInputElement)) return;
+        const days = Number(btn.dataset.orderShipLaterPreset);
+        if (!Number.isInteger(days) || days < 1) return;
+        shipLaterDateInput.value = shipLaterYmdAfter(days);
+        syncShipLaterPresets();
+      });
+      shipLaterDateInput?.addEventListener('change', () => syncShipLaterPresets());
+      shipLaterForm?.addEventListener('submit', (event) => {
+        if (!(shipLaterDateInput instanceof HTMLInputElement)) return;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(shipLaterDateInput.value)) {
+          event.preventDefault();
+          if (shipLaterError instanceof HTMLElement) shipLaterError.hidden = false;
+        }
+      });
+    }
+
     root.addEventListener('change', (event) => {
       const target = event.target;
       if (target instanceof HTMLSelectElement && target.hasAttribute('data-fulfill-select')) {
         const rowForm = target.closest('form');
         if (!(rowForm instanceof HTMLFormElement)) return;
         if (target.value === target.dataset.fulfill) return;
+        if (target.value === 'later') {
+          const previous = target.dataset.fulfill ?? 'unshipped';
+          target.value = previous;
+          const idInput = rowForm.querySelector('input[name="id"]');
+          const orderId = idInput instanceof HTMLInputElement ? idInput.value : '';
+          if (orderId) openShipLaterModal(orderId);
+          return;
+        }
         rowForm.requestSubmit();
         return;
       }
@@ -1493,6 +1692,97 @@ const shippedPanelHref =
 
     paint();
     schedulePrefetch();
+  }
+
+  /** Menu ⋯ thao tác đơn: fixed + flip theo viewport, không bị overflow bảng cắt. */
+  {
+    let openRoot: HTMLElement | null = null;
+
+    function closeOrderMore() {
+      if (!openRoot) return;
+      const btn = openRoot.querySelector('[data-order-more-btn]');
+      const menu = openRoot.querySelector('[data-order-more-menu]');
+      if (btn instanceof HTMLButtonElement) btn.setAttribute('aria-expanded', 'false');
+      if (menu instanceof HTMLElement) {
+        menu.hidden = true;
+        menu.style.top = '';
+        menu.style.left = '';
+      }
+      openRoot = null;
+    }
+
+    function placeOrderMore(btn: HTMLElement, menu: HTMLElement) {
+      menu.hidden = false;
+      menu.style.visibility = 'hidden';
+      const gap = 4;
+      const pad = 8;
+      const br = btn.getBoundingClientRect();
+      const mw = menu.offsetWidth;
+      const mh = menu.offsetHeight;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      let top = br.bottom + gap;
+      if (top + mh > vh - pad && br.top - gap - mh >= pad) {
+        top = br.top - gap - mh;
+      }
+      top = Math.max(pad, Math.min(top, vh - mh - pad));
+      let left = br.right - mw;
+      if (left < pad) left = pad;
+      if (left + mw > vw - pad) left = Math.max(pad, vw - mw - pad);
+      menu.style.top = `${Math.round(top)}px`;
+      menu.style.left = `${Math.round(left)}px`;
+      menu.style.visibility = '';
+    }
+
+    function openOrderMore(root: HTMLElement) {
+      if (openRoot && openRoot !== root) closeOrderMore();
+      const btn = root.querySelector('[data-order-more-btn]');
+      const menu = root.querySelector('[data-order-more-menu]');
+      if (!(btn instanceof HTMLButtonElement) || !(menu instanceof HTMLElement)) return;
+      if (openRoot === root) {
+        closeOrderMore();
+        return;
+      }
+      openRoot = root;
+      btn.setAttribute('aria-expanded', 'true');
+      placeOrderMore(btn, menu);
+    }
+
+    document.addEventListener('click', (event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const btn = target.closest('[data-order-more-btn]');
+      if (btn instanceof HTMLButtonElement) {
+        const root = btn.closest('[data-order-more]');
+        if (root instanceof HTMLElement) {
+          event.preventDefault();
+          openOrderMore(root);
+        }
+        return;
+      }
+      if (openRoot && !target.closest('[data-order-more-menu]')) closeOrderMore();
+    });
+
+    document.addEventListener(
+      'keydown',
+      (event) => {
+        if (event.key !== 'Escape' || !openRoot) return;
+        event.stopImmediatePropagation();
+        closeOrderMore();
+      },
+      true,
+    );
+
+    window.addEventListener(
+      'scroll',
+      () => {
+        if (openRoot) closeOrderMore();
+      },
+      true,
+    );
+    window.addEventListener('resize', () => {
+      if (openRoot) closeOrderMore();
+    });
   }
 
   type ProfitExtraLine = { name: string; amount: number; rateLabel?: string | null };

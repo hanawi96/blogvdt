@@ -60,7 +60,7 @@ function shippingText(cost: { kind: OrderCostKind; value: number }): string {
     </div>
   </fieldset>
   <label class="staff-flag">
-    <input type="checkbox" name="priority" data-priority checked={value.priority} disabled={value.shipLater && !value.priority} />
+    <input type="checkbox" name="priority" data-priority checked={value.priority} disabled={(value.shipLater || value.lukewarm) && !value.priority} />
     <span class="staff-flag-copy">
       <strong>Đánh dấu đơn ưu tiên</strong>
       <span class="od-note">Đơn ưu tiên hiện lên đầu danh sách.</span>
@@ -71,6 +71,13 @@ function shippingText(cost: { kind: OrderCostKind; value: number }): string {
     <span class="staff-flag-copy">
       <strong>Gửi bù</strong>
       <span class="od-note">Thiếu hàng gửi bù: không thu tiền; không tính doanh thu, số đơn, lãi hay số lượng bán.</span>
+    </span>
+  </label>
+  <label class="staff-flag">
+    <input type="checkbox" name="lukewarm" data-lukewarm checked={value.lukewarm} disabled={value.priority && !value.lukewarm} />
+    <span class="staff-flag-copy">
+      <strong>Hời hợt</strong>
+      <span class="od-note">Khách đã chốt nhưng chưa chắc (khó nhắn lại). Vẫn trong «Chưa gửi hàng», nền đỏ — không gửi vội.</span>
     </span>
   </label>
   <label class="staff-flag">
@@ -115,6 +122,7 @@ function shippingText(cost: { kind: OrderCostKind; value: number }): string {
 
   function bind(root: HTMLElement) {
     const priority = root.querySelector('[data-priority]');
+    const lukewarm = root.querySelector('[data-lukewarm]');
     const later = root.querySelector('[data-ship-later]');
     const dateField = root.querySelector('[data-ship-date]');
     const dateInput = root.querySelector('[data-ship-on]');
@@ -161,13 +169,23 @@ function shippingText(cost: { kind: OrderCostKind; value: number }): string {
     }
 
     function paint(event?: Event) {
+      const target = event?.target;
       if (priority instanceof HTMLInputElement && later instanceof HTMLInputElement) {
-        const target = event?.target;
         if (target === priority && priority.checked) later.checked = false;
         else if (target === later && later.checked) priority.checked = false;
         else if (priority.checked && later.checked) later.checked = false;
-        priority.disabled = later.checked;
         later.disabled = priority.checked;
+      }
+      if (priority instanceof HTMLInputElement && lukewarm instanceof HTMLInputElement) {
+        if (target === priority && priority.checked) lukewarm.checked = false;
+        else if (target === lukewarm && lukewarm.checked) priority.checked = false;
+        else if (priority.checked && lukewarm.checked) lukewarm.checked = false;
+        lukewarm.disabled = priority.checked;
+      }
+      if (priority instanceof HTMLInputElement) {
+        const laterOn = later instanceof HTMLInputElement && later.checked;
+        const lukewarmOn = lukewarm instanceof HTMLInputElement && lukewarm.checked;
+        priority.disabled = laterOn || lukewarmOn;
       }
       const laterOn = later instanceof HTMLInputElement && later.checked;
       if (dateField instanceof HTMLElement) dateField.hidden = !laterOn;

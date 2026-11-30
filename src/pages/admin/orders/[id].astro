@@ -159,6 +159,7 @@ const depositLeft =
           {order.source && <li><span class="od-chip">{sourceLabel(order.source)}</span></li>}
           {order.priority === 1 && <li><span class="od-chip od-chip-accent">Ưu tiên</span></li>}
           {order.compensation === 1 && <li><span class="od-chip">Gửi bù</span></li>}
+          {order.lukewarm === 1 && <li><span class="od-chip od-chip-lukewarm">Hời hợt</span></li>}
           {laterPill && (
             <li><span class="order-ship-later-pill" data-tone={laterPill.tone}>{laterPill.label}</span></li>
           )}
