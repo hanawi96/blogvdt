@@ -158,11 +158,14 @@ const canToggleSort = status !== 'shipped';
             type="button"
             data-select-day={bucket.day}
             data-ids={bucket.ids.join(',')}
+            data-lukewarm-ids={bucket.lukewarmIds.length > 0 ? bucket.lukewarmIds.join(',') : undefined}
             aria-pressed="false"
             title={
-              bucket.count > bucket.ids.length
-                ? `Chọn tối đa ${bucket.ids.length}/${bucket.count} đơn ngày ${bucket.label} (giới hạn thao tác hàng loạt)`
-                : `Chọn ${bucket.count} đơn ngày ${bucket.label}`
+              bucket.lukewarmIds.length > 0
+                ? `Chọn ${bucket.ids.length} đơn ngày ${bucket.label} (bỏ ${bucket.lukewarmIds.length} hời hợt)`
+                : bucket.count > bucket.ids.length
+                  ? `Chọn tối đa ${bucket.ids.length}/${bucket.count} đơn ngày ${bucket.label} (giới hạn thao tác hàng loạt)`
+                  : `Chọn ${bucket.count} đơn ngày ${bucket.label}`
             }
           >
             {bucket.label}

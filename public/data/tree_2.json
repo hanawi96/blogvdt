@@ -8040,9 +8040,9 @@
       {
         "code": "9495",
         "name": "Dầu Giây",
-        "fullName": "Phường Dầu Giây, Tỉnh Đồng Nai",
+        "fullName": "Xã Dầu Giây, Tỉnh Đồng Nai",
         "slug": "dau-giay",
-        "type": "phuong"
+        "type": "xa"
       },
       {
         "code": "23831",
@@ -8089,9 +8089,9 @@
       {
         "code": "14103",
         "name": "Đồng Phú",
-        "fullName": "Phường Đồng Phú, Tỉnh Đồng Nai",
+        "fullName": "Xã Đồng Phú, Tỉnh Đồng Nai",
         "slug": "dong-phu",
-        "type": "phuong"
+        "type": "xa"
       },
       {
         "code": "13591",
@@ -8203,7 +8203,7 @@
         "name": "Lộc Ninh",
         "fullName": "Xã Lộc Ninh, Tỉnh Đồng Nai",
         "slug": "loc-ninh",
-        "type": "phuong"
+        "type": "xa"
       },
       {
         "code": "22551",
@@ -8271,9 +8271,9 @@
       {
         "code": "6423",
         "name": "Nhơn Trạch",
-        "fullName": "Phường Nhơn Trạch, Tỉnh Đồng Nai",
+        "fullName": "Xã Nhơn Trạch, Tỉnh Đồng Nai",
         "slug": "nhon-trach",
-        "type": "phuong"
+        "type": "xa"
       },
       {
         "code": "4119",
@@ -8411,9 +8411,9 @@
       {
         "code": "20759",
         "name": "Tân Khai",
-        "fullName": "Phường Tân Khai, Tỉnh Đồng Nai",
+        "fullName": "Xã Tân Khai, Tỉnh Đồng Nai",
         "slug": "tan-khai",
-        "type": "phuong"
+        "type": "xa"
       },
       {
         "code": "13847",
@@ -8425,9 +8425,9 @@
       {
         "code": "4887",
         "name": "Tân Phú",
-        "fullName": "Phường Tân Phú, Tỉnh Đồng Nai",
+        "fullName": "Xã Tân Phú, Tỉnh Đồng Nai",
         "slug": "tan-phu",
-        "type": "phuong"
+        "type": "xa"
       },
       {
         "code": "20247",
@@ -8488,9 +8488,9 @@
       {
         "code": "8727",
         "name": "Trảng Bom",
-        "fullName": "Phường Trảng Bom, Tỉnh Đồng Nai",
+        "fullName": "Xã Trảng Bom, Tỉnh Đồng Nai",
         "slug": "trang-bom",
-        "type": "phuong"
+        "type": "xa"
       },
       {
         "code": "16151",
@@ -8509,9 +8509,9 @@
       {
         "code": "5399",
         "name": "Trị An",
-        "fullName": "Phường Trị An, Tỉnh Đồng Nai",
+        "fullName": "Xã Trị An, Tỉnh Đồng Nai",
         "slug": "tri-an",
-        "type": "phuong"
+        "type": "xa"
       },
       {
         "code": "3095",
@@ -8558,9 +8558,9 @@
       {
         "code": "2583",
         "name": "Xuân Lộc",
-        "fullName": "Phường Xuân Lộc, Tỉnh Đồng Nai",
+        "fullName": "Xã Xuân Lộc, Tỉnh Đồng Nai",
         "slug": "xuan-loc",
-        "type": "phuong"
+        "type": "xa"
       },
       {
         "code": "12823",

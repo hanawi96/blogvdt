@@ -3181,11 +3181,11 @@
   },
   "2583": {
     "name": "Xuân Lộc",
-    "type": "phuong",
+    "type": "xa",
     "slug": "xuan-loc",
-    "name_with_type": "Phường Xuân Lộc",
+    "name_with_type": "Xã Xuân Lộc",
     "path": "Xuân Lộc, Đồng Nai",
-    "path_with_type": "Phường Xuân Lộc, Tỉnh Đồng Nai",
+    "path_with_type": "Xã Xuân Lộc, Tỉnh Đồng Nai",
     "code": "2583",
     "parent_code": "23"
   },
@@ -6241,11 +6241,11 @@
   },
   "4887": {
     "name": "Tân Phú",
-    "type": "phuong",
+    "type": "xa",
     "slug": "tan-phu",
-    "name_with_type": "Phường Tân Phú",
+    "name_with_type": "Xã Tân Phú",
     "path": "Tân Phú, Đồng Nai",
-    "path_with_type": "Phường Tân Phú, Tỉnh Đồng Nai",
+    "path_with_type": "Xã Tân Phú, Tỉnh Đồng Nai",
     "code": "4887",
     "parent_code": "23"
   },
@@ -6921,11 +6921,11 @@
   },
   "5399": {
     "name": "Trị An",
-    "type": "phuong",
+    "type": "xa",
     "slug": "tri-an",
-    "name_with_type": "Phường Trị An",
+    "name_with_type": "Xã Trị An",
     "path": "Trị An, Đồng Nai",
-    "path_with_type": "Phường Trị An, Tỉnh Đồng Nai",
+    "path_with_type": "Xã Trị An, Tỉnh Đồng Nai",
     "code": "5399",
     "parent_code": "23"
   },
@@ -8281,11 +8281,11 @@
   },
   "6423": {
     "name": "Nhơn Trạch",
-    "type": "phuong",
+    "type": "xa",
     "slug": "nhon-trach",
-    "name_with_type": "Phường Nhơn Trạch",
+    "name_with_type": "Xã Nhơn Trạch",
     "path": "Nhơn Trạch, Đồng Nai",
-    "path_with_type": "Phường Nhơn Trạch, Tỉnh Đồng Nai",
+    "path_with_type": "Xã Nhơn Trạch, Tỉnh Đồng Nai",
     "code": "6423",
     "parent_code": "23"
   },
@@ -11341,11 +11341,11 @@
   },
   "8727": {
     "name": "Trảng Bom",
-    "type": "phuong",
+    "type": "xa",
     "slug": "trang-bom",
-    "name_with_type": "Phường Trảng Bom",
+    "name_with_type": "Xã Trảng Bom",
     "path": "Trảng Bom, Đồng Nai",
-    "path_with_type": "Phường Trảng Bom, Tỉnh Đồng Nai",
+    "path_with_type": "Xã Trảng Bom, Tỉnh Đồng Nai",
     "code": "8727",
     "parent_code": "23"
   },
@@ -12361,11 +12361,11 @@
   },
   "9495": {
     "name": "Dầu Giây",
-    "type": "phuong",
+    "type": "xa",
     "slug": "dau-giay",
-    "name_with_type": "Phường Dầu Giây",
+    "name_with_type": "Xã Dầu Giây",
     "path": "Dầu Giây, Đồng Nai",
-    "path_with_type": "Phường Dầu Giây, Tỉnh Đồng Nai",
+    "path_with_type": "Xã Dầu Giây, Tỉnh Đồng Nai",
     "code": "9495",
     "parent_code": "23"
   },
@@ -18071,11 +18071,11 @@
   },
   "14103": {
     "name": "Đồng Phú",
-    "type": "phuong",
+    "type": "xa",
     "slug": "dong-phu",
-    "name_with_type": "Phường Đồng Phú",
+    "name_with_type": "Xã Đồng Phú",
     "path": "Đồng Phú, Đồng Nai",
-    "path_with_type": "Phường Đồng Phú, Tỉnh Đồng Nai",
+    "path_with_type": "Xã Đồng Phú, Tỉnh Đồng Nai",
     "code": "14103",
     "parent_code": "23"
   },
@@ -24971,11 +24971,11 @@
   },
   "20759": {
     "name": "Tân Khai",
-    "type": "phuong",
+    "type": "xa",
     "slug": "tan-khai",
-    "name_with_type": "Phường Tân Khai",
+    "name_with_type": "Xã Tân Khai",
     "path": "Tân Khai, Đồng Nai",
-    "path_with_type": "Phường Tân Khai, Tỉnh Đồng Nai",
+    "path_with_type": "Xã Tân Khai, Tỉnh Đồng Nai",
     "code": "20759",
     "parent_code": "23"
   },
@@ -25661,7 +25661,7 @@
   },
   "21527": {
     "name": "Lộc Ninh",
-    "type": "phuong",
+    "type": "xa",
     "slug": "loc-ninh",
     "name_with_type": "Xã Lộc Ninh",
     "path": "Lộc Ninh, Đồng Nai",

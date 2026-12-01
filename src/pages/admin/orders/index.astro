@@ -1413,6 +1413,12 @@ const shippedPanelHref =
         .map((value) => value.trim())
         .filter((value) => value !== '');
     }
+    function dayChipLukewarmIds(chip: HTMLElement): string[] {
+      return (chip.dataset.lukewarmIds ?? '')
+        .split(',')
+        .map((value) => value.trim())
+        .filter((value) => value !== '');
+    }
     function paintDayChips() {
       for (const chip of root.querySelectorAll('[data-select-day]')) {
         if (!(chip instanceof HTMLButtonElement)) continue;
@@ -1424,7 +1430,13 @@ const shippedPanelHref =
     }
     function toggleDaySelection(chip: HTMLButtonElement) {
       const ids = dayChipIds(chip);
-      if (ids.length === 0) return;
+      const lukewarmIds = dayChipLukewarmIds(chip);
+      // Luôn bỏ tick hời hợt cùng ngày (kể cả khi ids rỗng vì cả ngày đều hời hợt).
+      for (const id of lukewarmIds) selectedIds.delete(id);
+      if (ids.length === 0) {
+        applyPageChecks();
+        return;
+      }
       const bar = root.querySelector('[data-order-bulk]');
       const error = bar?.querySelector('[data-bulk-error]');
       const dayBar = root.querySelector('[data-order-day-select]');

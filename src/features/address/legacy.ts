@@ -778,8 +778,8 @@ function normalizeChatAddressQuery(raw: string): { text: string; notes: string[]
   text = text.replace(/(?<=\d)\s*\.\s*(?=\p{L})/gu, ', ');
   text = text
     .replace(/^(?:đc|dc|địa\s*chỉ|dia\s*chi|ở)\s*[:：-]?\s*/i, '')
-    // Nhãn SĐT còn sót: «… tphcm đt» / «… dt».
-    .replace(/\b(?:đt|dt|sđt|sdt)\b/gi, ' ')
+    // Nhãn SĐT còn sót: «… tphcm đt» / «… dt» — không dùng \b (đ không thuộc \w).
+    .replace(/(^|[^\p{L}0-9])(?:đt|dt|sđt|sdt)(?=$|[^\p{L}0-9])/giu, '$1')
     // «tinh long an cũ» — bỏ «cũ» (địa giới cũ), không đưa vào token.
     .replace(/(^|[^\p{L}0-9])(?:cũ|cu)(?=$|[^\p{L}0-9])/giu, '$1')
     .replace(/[|]+/g, ' ')
@@ -1036,6 +1036,38 @@ function isAdminLabelToken(token: string): boolean {
   return /^(?:xa|phuong|quan|huyen|tinh|tp|thi|tran|thanh|pho)$/.test(token);
 }
 
+/**
+ * Bỏ nhiễu mã tỉnh ở cuối — chỉ khi câu đã có đủ huyện (tránh nới khớp xã đơn):
+ * - «đm» typo «đn»; mã ngắn không thuộc cover
+ * - cụm mở nhầm (đn→đà nẵng) trong khi địa chỉ thuộc Đồng Nai
+ */
+function stripTrailingProvinceNoise(
+  placeRest: readonly string[],
+  cover: readonly string[],
+  district: readonly string[],
+): string[] {
+  // Thiếu huyện trong câu → không bỏ token (giữ chặt như cũ).
+  if (!district.length || !district.every((token) => tokensInclude(placeRest, token))) {
+    return placeRest.slice();
+  }
+  let out = placeRest.slice();
+  for (const parts of Object.values(SHORT_PROVINCE_CODES)) {
+    if (parts.length === 0 || parts.length > out.length) continue;
+    const slice = out.slice(out.length - parts.length);
+    if (!slice.every((token, index) => tokensEqual(token, parts[index]!))) continue;
+    if (parts.every((token) => tokensInclude(cover, token))) continue;
+    out = out.slice(0, out.length - parts.length);
+    break;
+  }
+  while (out.length > 0) {
+    const last = out[out.length - 1]!;
+    if (last.length > 3 || !/^[a-z]{1,3}$/.test(last)) break;
+    if (tokensInclude(cover, last)) break;
+    out.pop();
+  }
+  return out;
+}
+
 function restCovered(rest: readonly string[], district: readonly string[], province: readonly string[]): boolean {
   if (rest.length === 0) return true;
   const cover = [...district, ...province];
@@ -1056,6 +1088,12 @@ function restCovered(rest: readonly string[], district: readonly string[], provi
   // «P. Tân Sơn Nhì, Q. Tân Phú» không ghi HCM: phần còn lại chỉ cần ⊆ huyện∪tỉnh.
   if (placeRest.length === 0) return true;
   if (placeRest.every((token) => tokensInclude(cover, token))) return true;
+  // Xã+huyện đã đủ; bỏ mã tỉnh typo/sai ở cuối («… xuân lộc đm»).
+  const trimmed = stripTrailingProvinceNoise(placeRest, cover, district);
+  if (trimmed.length < placeRest.length) {
+    if (trimmed.length === 0) return true;
+    if (trimmed.every((token) => tokensInclude(cover, token))) return true;
+  }
   const sameSet =
     cover.every((token) => tokensInclude(rest, token)) && rest.every((token) => tokensInclude(cover, token));
   return indexOfSlice(cover, rest) !== null || sameSet || cover.every((token) => tokensInclude(rest, token));
@@ -1069,6 +1107,12 @@ function entryProvinceSets(entry: Entry): readonly (readonly string[])[] {
 function provinceFullyIn(hay: readonly string[], entry: Entry): boolean {
   return entryProvinceSets(entry).some(
     (province) => province.length > 0 && province.every((token) => tokensInclude(hay, token)),
+  );
+}
+
+function districtFullyIn(hay: readonly string[], entry: Entry): boolean {
+  return (
+    entry.districtTokens.length > 0 && entry.districtTokens.every((token) => tokensInclude(hay, token))
   );
 }
 
@@ -1099,10 +1143,10 @@ function scoreEntry(entry: Entry, tokens: readonly string[]): number {
     fuzzyCost = hit.cost;
     const beforeHasPlace = before.some((token) => !isStreetToken(token));
     if (beforeHasPlace) {
-      // «Ngũ Lão, Thuỷ Nguyên, Hải Phòng» / «… bình đường 3 dĩ an bình dương»:
-      // phần TRƯỚC ward = đường/xóm (không bắt ⊆ huyện∪tỉnh); chỉ cần phần SAU đủ tỉnh.
+      // «bãi bổn hàm ninh phú quốc»: phần TRƯỚC = landmark/đường; phần SAU đủ tỉnh HOẶC huyện/TP
+      // (Phú Quốc hay ghi huyện/đảo, không ghi Kiên Giang/An Giang).
       // Không cộng thưởng huyện/tỉnh (giữ < 1000) để không át khớp xã cũ exact.
-      if (!provinceFullyIn(after, entry)) return 0;
+      if (!provinceFullyIn(after, entry) && !districtFullyIn(after, entry)) return 0;
       if (!restCoveredForEntry(after, entry)) return 0;
       return 850 + entry.wardTokens.length * 10 + (entry.kind === 'old' ? 5 : 0) - fuzzyCost * FUZZY_COST_PER_EDIT;
     }

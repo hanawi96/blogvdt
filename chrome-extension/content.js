@@ -2401,7 +2401,9 @@ function openPendingItem(channel, chatId, phone) {
   if (phone) {
     postCustomerFill({ phone, channel, chatId });
     lastPhone = '';
-    requestLookup(phone, chatId, '');
+    // Tra theo SĐT — không gắn convId (pending thường ≠ chat đang mở / «mở tab khác»).
+    // sameConversation(chatId) sẽ cắt lookup ngay sau fix chống nhầm đơn khi đổi chat.
+    requestLookup(phone, '', '', { forceRefresh: true });
   }
   const pageChannel = chatChannel();
   if (channel !== pageChannel) {
@@ -3299,12 +3301,15 @@ function looksLikeAddressText(raw) {
     /(xã|xa\b|phường|phuong|p\.|p\/|tỉnh|tinh|thành phố|tp\.|tpct|tphcm|\bhcm\b|quận|quan|huyện|đường|ngõ|hẻm|ấp|thon|thôn|xóm|xom|khu\s*phố)/i.test(
       flat,
     );
+  // «Đc …» / «Địa chỉ …» — khách hay ghi tắt không kèm xã/phường.
+  const hasAddrLabel = /(?:^|[^\p{L}0-9])(?:đc|dc|địa\s*chỉ|dia\s*chi)(?=$|[^\p{L}0-9])/iu.test(flat);
   const hasShortWardDistrict = /(?:^|[^0-9\p{L}])(?:p|ph|q)\.?\s*\d{1,2}\b/iu.test(flat);
   const hasDashedPlace = /\p{L}{2,}(?:\s+\p{L}+){0,3}\s*[-–—]\s*\p{L}{2,}(?:\s+\p{L}+){0,3}\s*[-–—]\s*\p{L}{2,}/u.test(flat);
   const hasPhone = /(?:\+?84|0)[\d.\s-]{8,16}/.test(flat);
   const hasNumber = /\d/.test(flat);
   return Boolean(
     hasPlace ||
+      hasAddrLabel ||
       hasShortWardDistrict ||
       hasDashedPlace ||
       (hasNumber && /[,\n]/.test(text)) ||

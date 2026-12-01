@@ -61,6 +61,8 @@ export type SpxExportOrder = {
   note: string | null;
   status: string;
   fulfillStatus: string | null;
+  /** zalo | facebook | tiktok | web — tiền tố nguồn ở đầu tên SP. */
+  source: string | null;
   shipOn: number | null;
   totalPrice: number;
   payState: string | null;
@@ -70,6 +72,14 @@ export type SpxExportOrder = {
   quantity: number;
   optionLabel: string | null;
   lines: SpxExportLine[];
+};
+
+/** Tiền tố nguồn khách — đứng đầu cột tên SP khi export SPX. */
+export const SPX_SOURCE_PREFIX: Record<string, string> = {
+  facebook: '[FB]',
+  zalo: '[ZL]',
+  web: '[WEB]',
+  tiktok: '[TIKTOK]',
 };
 
 export type SpxCod = { collect: 'Y' | 'N'; amount: number };
@@ -105,9 +115,9 @@ export function resolveSpxAddress(
   return null;
 }
 
-/** Khớp mẫu SPX: [SP -- Size: … - Số lượng: N - LƯU Ý: …] --- [LƯU Ý TỔNG: …] */
+/** Khớp mẫu SPX: [NGUỒN][HÀNG GỬI LẠI?][VÒNG DÂU TẰM] - [SP -- Size: …] --- [LƯU Ý TỔNG: …] */
 export function formatSpxProductName(
-  order: Pick<SpxExportOrder, 'productName' | 'quantity' | 'optionLabel' | 'note' | 'lines' | 'fulfillStatus'>,
+  order: Pick<SpxExportOrder, 'productName' | 'quantity' | 'optionLabel' | 'note' | 'lines' | 'fulfillStatus' | 'source'>,
 ): string {
   const lines =
     order.lines.length > 0
@@ -119,8 +129,10 @@ export function formatSpxProductName(
     const notePart = lineNote ? ` - LƯU Ý: ${lineNote}` : '';
     return `[${line.productName}${size} - Số lượng: ${line.quantity}${notePart}]`;
   });
+  const sourcePrefix = order.source ? (SPX_SOURCE_PREFIX[order.source] ?? '') : '';
   const brand = '[VÒNG DÂU TẰM]';
-  const prefix = order.fulfillStatus === 'reship' ? `[HÀNG GỬI LẠI]${brand}` : brand;
+  const reshipPrefix = order.fulfillStatus === 'reship' ? '[HÀNG GỬI LẠI]' : '';
+  const prefix = `${sourcePrefix}${reshipPrefix}${brand}`;
   let text = `${prefix} - ${parts.join(' ----- ')}`;
   const orderNote = order.note?.trim();
   if (orderNote) text += ` --- [LƯU Ý TỔNG: ${orderNote}]`;

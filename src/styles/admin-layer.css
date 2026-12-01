@@ -8675,15 +8675,15 @@
   .tag-table tr:has(input[name='ids']:checked) {
     background: color-mix(in srgb, var(--color-primary) 8%, transparent);
   }
-  /* Thẻ tên: tone cam (tách khỏi hời hợt đỏ; ưu tiên vàng thắng khi cùng lúc). */
+  /* Thẻ tên: tone tím (tách khỏi hời hợt đỏ; ưu tiên vàng thắng khi cùng lúc). */
   .order-table tr[data-the-ten='1'] {
-    background: #fff4eb;
+    background: #f5f0ff;
   }
   .order-table tr[data-the-ten='1'] > td:first-child {
-    box-shadow: inset 3px 0 0 #f97316;
+    box-shadow: inset 3px 0 0 #8b5cf6;
   }
   .order-table tr[data-the-ten='1']:has(input[name='ids']:checked) {
-    background: #ffe4cc;
+    background: #ede5ff;
   }
   .order-table tr[data-lukewarm='1'] {
     background: #fdecec;
@@ -8767,11 +8767,11 @@
   .order-day-chip[aria-pressed='true'] .order-day-chip-count {
     color: inherit;
   }
-  /* Chip thẻ tên: tone cam (đồng bộ hàng thẻ tên). Selector gộp 2 class để thắng .order-day-chip. */
+  /* Chip thẻ tên: tone tím (đồng bộ hàng thẻ tên). Selector gộp 2 class để thắng .order-day-chip. */
   .order-day-chip.order-tag-note-chip {
-    border-color: #fb923c;
-    background: #ffedd5;
-    color: #c2410c;
+    border-color: #a78bfa;
+    background: #f3e8ff;
+    color: #6d28d9;
     font-weight: 600;
   }
   .order-tag-note-icon {
@@ -8780,9 +8780,9 @@
     height: 0.85rem;
   }
   .order-day-chip.order-tag-note-chip:hover {
-    border-color: #f97316;
-    background: #fed7aa;
-    color: #9a3412;
+    border-color: #8b5cf6;
+    background: #e9d5ff;
+    color: #5b21b6;
   }
   .order-day-chip.order-tag-note-chip[data-copied='1'] {
     border-color: var(--color-primary);
@@ -10794,11 +10794,11 @@
     }
     /* Thẻ tên / hời hợt / ưu tiên: tô cả card + vạch trái. */
     .order-table tr.order-row[data-the-ten='1'] {
-      background: #fff4eb;
-      box-shadow: inset 3px 0 0 #f97316;
+      background: #f5f0ff;
+      box-shadow: inset 3px 0 0 #8b5cf6;
     }
     .order-table tr.order-row[data-the-ten='1']:has(input[name='ids']:checked) {
-      background: #ffe4cc;
+      background: #ede5ff;
     }
     .order-table tr.order-row[data-lukewarm='1'] {
       background: #fdecec;

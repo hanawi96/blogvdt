@@ -293,7 +293,10 @@ export type OrderDayBucket = {
   day: string;
   label: string;
   count: number;
+  /** Id chọn nhanh — mặc định không gồm hời hợt. */
   ids: number[];
+  /** Id hời hợt cùng ngày — bỏ checkbox khi chọn chip ngày. */
+  lukewarmIds: number[];
 };
 
 /** Giới hạn id lấy cho chip chọn theo ngày (tránh payload lớn). */
@@ -382,9 +385,11 @@ function orderListWhere(filters: OrderListFilters) {
 
 /** Nhóm id theo ngày đặt (lịch VN). `ids` mỗi ngày tối đa `maxIdsPerDay` (mặc định bulk max). */
 export function groupOrdersByCreatedDay(
-  rows: { id: number; createdAt: number }[],
+  rows: { id: number; createdAt: number; lukewarm?: number }[],
   maxIdsPerDay = ORDER_BULK_MAX,
+  opts?: { selectLukewarm?: boolean },
 ): OrderDayBucket[] {
+  const selectLukewarm = opts?.selectLukewarm === true;
   const buckets = new Map<string, OrderDayBucket>();
   const order: string[] = [];
   for (const row of rows) {
@@ -392,14 +397,18 @@ export function groupOrdersByCreatedDay(
     let bucket = buckets.get(day);
     if (!bucket) {
       const parts = vnTodayParts(row.createdAt);
-      bucket = { day, label: `${parts.day}/${parts.month}`, count: 0, ids: [] };
+      bucket = { day, label: `${parts.day}/${parts.month}`, count: 0, ids: [], lukewarmIds: [] };
       buckets.set(day, bucket);
       order.push(day);
     }
     bucket.count += 1;
+    // Hời hợt: vẫn đếm trên chip nhưng không chọn hàng loạt (trừ khi đang lọc «Hời hợt»).
+    if (!selectLukewarm && row.lukewarm === 1) {
+      if (bucket.lukewarmIds.length < maxIdsPerDay) bucket.lukewarmIds.push(row.id);
+      continue;
+    }
     if (bucket.ids.length < maxIdsPerDay) bucket.ids.push(row.id);
   }
-  // Chip: ngày mới trước (chọn nhanh hôm nay / hôm qua).
   // Chip: ngày đặt xa nhất trước — khớp hàng đợi xử lý đơn cũ trước.
   const oldestFirst: OrderDayBucket[] = [];
   for (const day of order) {
@@ -413,12 +422,14 @@ export function groupOrdersByCreatedDay(
 export async function listOrderDayBuckets(db: AppDb, filters: OrderListFilters): Promise<OrderDayBucket[]> {
   const where = orderListWhere(filters);
   const rows = await db
-    .select({ id: orders.id, createdAt: orders.createdAt })
+    .select({ id: orders.id, createdAt: orders.createdAt, lukewarm: orders.lukewarm })
     .from(orders)
     .where(where)
     .orderBy(asc(orders.createdAt), asc(orders.id))
     .limit(ORDER_DAY_SCAN_MAX);
-  return groupOrdersByCreatedDay(rows);
+  return groupOrdersByCreatedDay(rows, ORDER_BULK_MAX, {
+    selectLukewarm: filters.status === 'lukewarm',
+  });
 }
 
 export type OrderTagNote = {

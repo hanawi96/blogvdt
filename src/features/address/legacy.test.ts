@@ -575,6 +575,41 @@ describe('đổi địa chỉ 3 cấp sang 2 cấp', () => {
     });
   });
 
+  it('landmark trước xã: bãi bổn hàm ninh phú quốc (+ đt SĐT)', () => {
+    const target = wardNamed('Tỉnh An Giang', 'Đặc Khu Phú Quốc');
+    expect(target).toBeTruthy();
+    for (const raw of [
+      'Đc bãi bổn hàm Ninh Phú Quốc đt 0907861143',
+      'bãi bổn hàm Ninh Phú Quốc',
+      'bãi bổn, hàm Ninh, Phú Quốc',
+      'xa ham ninh phu quoc',
+    ]) {
+      const result = searchLegacyAddress(rows, mapping, raw);
+      expect(result.items.some((item) => item.wardCode === target?.wardCode), raw).toBe(true);
+      expect(result.items[0]?.newText, raw).toMatch(/Phú Quốc.*An Giang/);
+    }
+    const withPhone = searchLegacyAddress(rows, mapping, 'Đc bãi bổn hàm Ninh Phú Quốc đt 0907861143');
+    expect(withPhone.debug.tokens.join(' ')).not.toMatch(/\bdt\b/);
+    expect(withPhone.items[0]?.newText).toMatch(/Phú Quốc.*An Giang/);
+  });
+
+  it('typo mã tỉnh đm (đúng đn) vẫn khớp xã Xuân Thành · Xuân Lộc · Đồng Nai', () => {
+    const target = wardNamed('Tỉnh Đồng Nai', 'Xã Xuân Thành');
+    expect(target).toBeTruthy();
+    for (const raw of [
+      'Tập đoàn 4.ấp Tân hữu .xã Xuân thành.xuân Lộc .tình đm',
+      'xã Xuân thành, xuân Lộc, đm',
+      'xa xuan thanh xuan loc dm',
+      // đn hay bị mở thành Đà Nẵng — vẫn phải ra Đồng Nai nhờ xã+huyện.
+      'xã Xuân thành, xuân Lộc, đn',
+      'xa xuan thanh xuan loc dn',
+    ]) {
+      const result = searchLegacyAddress(rows, mapping, raw);
+      expect(result.items.some((item) => item.wardCode === target?.wardCode), raw).toBe(true);
+      expect(result.items[0]?.newText, raw).toMatch(/Xuân Thành.*Đồng Nai/);
+    }
+  });
+
   it('chat thực: đường trước xã / TPCT / eana / đứt hòa / Móng Cái 1.', () => {
     const diAn = wardNamed('Thành phố Hồ Chí Minh', 'Phường Dĩ An');
     const binhThuy = wardNamed('Thành phố Cần Thơ', 'Phường Bình Thủy');

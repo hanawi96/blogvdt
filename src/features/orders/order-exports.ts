@@ -41,6 +41,7 @@ export async function loadOrdersForSpxExport(db: AppDb, ids: number[]): Promise<
       address: orders.address,
       status: orders.status,
       fulfillStatus: orders.fulfillStatus,
+      source: orders.source,
       shipOn: orders.shipOn,
       totalPrice: orders.totalPrice,
       payState: orders.payState,

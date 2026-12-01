@@ -1075,7 +1075,7 @@ html.vdt-zalo-inset.vdt-zalo-resizing #chatViewContainer {
 }
 
 /*
- * Pin dưới góc phải bubble — tránh toolbar ngang (emoji/reply/more) bên phải tin.
+ * Pin góc trên-phải bubble (kể cả tin reply/quote cao) — dễ thấy, không bị đẩy xuống đáy.
  * Áp dụng cả Pancake + Zalo; nhạt khi nghỉ, rõ khi hover tin hoặc nút.
  */
 [data-vdt-addr-host='1'] {
@@ -1087,10 +1087,11 @@ button.vdt-addr-btn {
   all: unset;
   box-sizing: border-box;
   position: absolute;
-  top: calc(100% + 4px);
+  top: 0;
   left: auto;
   right: 0;
-  z-index: 3;
+  transform: translate(35%, -35%);
+  z-index: 5;
   display: inline-grid;
   place-items: center;
   width: 1.55rem;

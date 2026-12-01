@@ -28,6 +28,7 @@ function sample(partial: Partial<SpxExportOrder> & Pick<SpxExportOrder, 'id' | '
     note: null,
     status: 'confirmed',
     fulfillStatus: null,
+    source: 'web',
     shipOn: null,
     totalPrice: 200000,
     payState: 'cod',
@@ -106,17 +107,18 @@ describe('mapOrdersToSpxRows', () => {
         optionLabel: null,
         note: null,
         fulfillStatus: null,
+        source: 'web',
         lines: [
           { productName: 'Trơn co giãn', quantity: 1, optionLabel: '4kg', note: null },
           { productName: 'Vòng trơn cổ điển dây đỏ', quantity: 1, optionLabel: '4kg', note: null },
         ],
       }),
     ).toBe(
-      '[VÒNG DÂU TẰM] - [Trơn co giãn -- Size: 4kg - Số lượng: 1] ----- [Vòng trơn cổ điển dây đỏ -- Size: 4kg - Số lượng: 1]',
+      '[WEB][VÒNG DÂU TẰM] - [Trơn co giãn -- Size: 4kg - Số lượng: 1] ----- [Vòng trơn cổ điển dây đỏ -- Size: 4kg - Số lượng: 1]',
     );
   });
 
-  it('đơn chờ gửi lại thêm tiền tố HÀNG GỬI LẠI', () => {
+  it('đơn chờ gửi lại thêm tiền tố HÀNG GỬI LẠI sau nguồn', () => {
     expect(
       formatSpxProductName({
         productName: 'Trơn mix 2 bi bạc',
@@ -124,9 +126,36 @@ describe('mapOrdersToSpxRows', () => {
         optionLabel: '3kg',
         note: null,
         fulfillStatus: 'reship',
+        source: 'facebook',
         lines: [],
       }),
-    ).toBe('[HÀNG GỬI LẠI][VÒNG DÂU TẰM] - [Trơn mix 2 bi bạc -- Size: 3kg - Số lượng: 1]');
+    ).toBe('[FB][HÀNG GỬI LẠI][VÒNG DÂU TẰM] - [Trơn mix 2 bi bạc -- Size: 3kg - Số lượng: 1]');
+  });
+
+  it('tiền tố nguồn FB / ZL / WEB / TIKTOK đứng đầu', () => {
+    const base = {
+      productName: 'Trơn mix 2 bi bạc',
+      quantity: 1,
+      optionLabel: '3kg' as string | null,
+      note: null as string | null,
+      fulfillStatus: null as string | null,
+      lines: [] as [],
+    };
+    expect(formatSpxProductName({ ...base, source: 'facebook' })).toBe(
+      '[FB][VÒNG DÂU TẰM] - [Trơn mix 2 bi bạc -- Size: 3kg - Số lượng: 1]',
+    );
+    expect(formatSpxProductName({ ...base, source: 'zalo' })).toBe(
+      '[ZL][VÒNG DÂU TẰM] - [Trơn mix 2 bi bạc -- Size: 3kg - Số lượng: 1]',
+    );
+    expect(formatSpxProductName({ ...base, source: 'web' })).toBe(
+      '[WEB][VÒNG DÂU TẰM] - [Trơn mix 2 bi bạc -- Size: 3kg - Số lượng: 1]',
+    );
+    expect(formatSpxProductName({ ...base, source: 'tiktok' })).toBe(
+      '[TIKTOK][VÒNG DÂU TẰM] - [Trơn mix 2 bi bạc -- Size: 3kg - Số lượng: 1]',
+    );
+    expect(formatSpxProductName({ ...base, source: null })).toBe(
+      '[VÒNG DÂU TẰM] - [Trơn mix 2 bi bạc -- Size: 3kg - Số lượng: 1]',
+    );
   });
 
   it('ghép LƯU Ý dòng SP và LƯU Ý TỔNG như mẫu chuẩn', () => {
@@ -137,6 +166,7 @@ describe('mapOrdersToSpxRows', () => {
         optionLabel: null,
         note: 'Giao hàng buổi chiều',
         fulfillStatus: null,
+        source: 'zalo',
         lines: [
           {
             productName: 'Vòng mix sole bạc 3ly charm ngựa + thẻ tên bé',
@@ -147,7 +177,7 @@ describe('mapOrdersToSpxRows', () => {
         ],
       }),
     ).toBe(
-      '[VÒNG DÂU TẰM] - [Vòng mix sole bạc 3ly charm ngựa + thẻ tên bé -- Size: 3kg - Số lượng: 1 - LƯU Ý: thẻ tròn Cá, làm dây rút ngắn] --- [LƯU Ý TỔNG: Giao hàng buổi chiều]',
+      '[ZL][VÒNG DÂU TẰM] - [Vòng mix sole bạc 3ly charm ngựa + thẻ tên bé -- Size: 3kg - Số lượng: 1 - LƯU Ý: thẻ tròn Cá, làm dây rút ngắn] --- [LƯU Ý TỔNG: Giao hàng buổi chiều]',
     );
   });
 

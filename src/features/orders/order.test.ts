@@ -214,8 +214,8 @@ describe('đơn hàng', () => {
       { id: 3, createdAt: nov9b },
     ]);
     expect(buckets.map((item) => item.day)).toEqual(['2026-11-08', '2026-11-09']);
-    expect(buckets[0]).toMatchObject({ label: '8/11', count: 1, ids: [1] });
-    expect(buckets[1]).toMatchObject({ label: '9/11', count: 2, ids: [2, 3] });
+    expect(buckets[0]).toMatchObject({ label: '8/11', count: 1, ids: [1], lukewarmIds: [] });
+    expect(buckets[1]).toMatchObject({ label: '9/11', count: 2, ids: [2, 3], lukewarmIds: [] });
   });
 
   it('giới hạn ids mỗi ngày khi nhóm chọn nhanh', () => {
@@ -225,6 +225,25 @@ describe('đơn hàng', () => {
     expect(buckets).toHaveLength(1);
     expect(buckets[0]?.count).toBe(5);
     expect(buckets[0]?.ids).toEqual([1, 2, 3]);
+  });
+
+  it('chip ngày bỏ hời hợt khỏi ids chọn nhanh', () => {
+    const day = Date.parse('2026-11-09T10:00:00+07:00');
+    const buckets = groupOrdersByCreatedDay([
+      { id: 1, createdAt: day, lukewarm: 0 },
+      { id: 2, createdAt: day, lukewarm: 1 },
+      { id: 3, createdAt: day, lukewarm: 0 },
+    ]);
+    expect(buckets[0]).toMatchObject({ count: 3, ids: [1, 3], lukewarmIds: [2] });
+    const include = groupOrdersByCreatedDay(
+      [
+        { id: 2, createdAt: day, lukewarm: 1 },
+        { id: 4, createdAt: day, lukewarm: 1 },
+      ],
+      100,
+      { selectLukewarm: true },
+    );
+    expect(include[0]).toMatchObject({ count: 2, ids: [2, 4], lukewarmIds: [] });
   });
 
   it('chuẩn hóa số điện thoại và lập mã theo ngày Việt Nam', () => {
