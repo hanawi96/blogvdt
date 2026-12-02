@@ -864,8 +864,30 @@ body.is-auth .panel-status:not([hidden]) {
 
 .pick-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 2.55rem;
+  grid-template-columns: auto minmax(0, 1fr) 2.55rem;
   align-items: stretch;
+}
+
+.pick-photo-btn {
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 0.6rem 0 0.6rem 0.6rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: zoom-in;
+  font: inherit;
+}
+
+.pick-photo-btn:hover .pick-photo,
+.pick-photo-btn:focus-visible .pick-photo {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.pick-photo-btn:focus-visible {
+  outline: none;
 }
 
 .pick-actions {
@@ -932,8 +954,6 @@ body.is-auth .panel-status:not([hidden]) {
 
 .pick-item {
   display: grid;
-  grid-template-columns: 4.5rem minmax(0, 1fr);
-  gap: 0.65rem;
   align-items: center;
   width: 100%;
   border: 0;
@@ -943,6 +963,10 @@ body.is-auth .panel-status:not([hidden]) {
   text-align: left;
   cursor: pointer;
   font: inherit;
+}
+
+.pick-row > .pick-photo.is-empty {
+  margin: 0.6rem 0 0.6rem 0.6rem;
 }
 
 .pick-item:hover {

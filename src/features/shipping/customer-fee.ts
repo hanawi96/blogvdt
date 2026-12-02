@@ -1,11 +1,18 @@
-import { isShippingOrderCost } from '../costs/shipping-name';
-import type { OrderCostKind } from '../costs/order-costs';
+import { eq } from 'drizzle-orm';
+import type { AppDb } from '../../lib/db/client';
+import { siteSettings } from '../../lib/db/schema';
+import { parseMaterialPrice } from '../materials/costing';
 
 /** Nhóm tính phí ship khách trả (admin + đặt hàng công khai). */
 export type ShipGroup = 'bracelet' | 'silver' | 'addon' | 'other';
 
 export const FREE_SHIP_BRACELET_MIN = 100_000;
 export const FREE_SHIP_WITH_ADDON_LABEL = 'Miễn ship khi mua kèm bó dâu để giường';
+
+/** Phí ship thu khách mặc định khi chưa cấu hình trong site_settings. */
+export const DEFAULT_CUSTOMER_SHIPPING_FEE = 16_000;
+export const CUSTOMER_SHIPPING_FEE_KEY = 'customer_shipping_fee';
+export const CUSTOMER_SHIPPING_FEE_MAX = 10_000_000;
 
 const SILVER_SLUG = 'bi-charm-bac';
 /** Danh mục sản phẩm bán kèm (bó dâu…): slug cố định dùng ship + catalog. */
@@ -70,13 +77,47 @@ export function productShipBadge(price: number, categorySlug: string | null | un
   return 'with-addon';
 }
 
-/** Phí ship khách trả mặc định = tổng khoản ship cố định đang bật trong chi phí đơn. */
-export function baseCustomerShippingFee(
-  costs: ReadonlyArray<{ name: string; kind: OrderCostKind; value: number; active?: boolean }>,
-): number {
-  return costs
-    .filter((cost) => cost.active !== false && cost.kind === 'fixed' && isShippingOrderCost(cost.name))
-    .reduce((sum, cost) => sum + cost.value, 0);
+/** Chuẩn hóa số phí ship thu khách (đồng). */
+export function normalizeCustomerShippingFee(value: number): number {
+  if (!Number.isSafeInteger(value) || value < 0 || value > CUSTOMER_SHIPPING_FEE_MAX) {
+    return DEFAULT_CUSTOMER_SHIPPING_FEE;
+  }
+  return value;
+}
+
+/** Đọc phí ship thu khách từ cấu hình (độc lập vốn ship ở chi phí đơn). */
+export async function loadCustomerShippingFee(db: AppDb): Promise<number> {
+  const rows = await db
+    .select({ value: siteSettings.value })
+    .from(siteSettings)
+    .where(eq(siteSettings.key, CUSTOMER_SHIPPING_FEE_KEY))
+    .limit(1);
+  if (!rows[0]) return DEFAULT_CUSTOMER_SHIPPING_FEE;
+  const parsed = parseMaterialPrice(rows[0].value);
+  return parsed == null ? DEFAULT_CUSTOMER_SHIPPING_FEE : normalizeCustomerShippingFee(parsed);
+}
+
+/** Alias đồng bộ với tên cũ — nhận số đã load, không còn lấy từ danh sách chi phí. */
+export function baseCustomerShippingFee(configuredFee: number): number {
+  return normalizeCustomerShippingFee(configuredFee);
+}
+
+export async function saveCustomerShippingFee(
+  db: AppDb,
+  raw: string,
+  now = Date.now(),
+): Promise<{ ok: true; fee: number } | { ok: false; error: string }> {
+  const parsed = parseMaterialPrice(raw.trim());
+  if (parsed == null) return { ok: false, error: 'Phí ship thu khách không hợp lệ.' };
+  if (parsed > CUSTOMER_SHIPPING_FEE_MAX) return { ok: false, error: 'Phí ship thu khách quá lớn.' };
+  await db
+    .insert(siteSettings)
+    .values({ key: CUSTOMER_SHIPPING_FEE_KEY, value: String(parsed), updatedAt: now })
+    .onConflictDoUpdate({
+      target: siteSettings.key,
+      set: { value: String(parsed), updatedAt: now },
+    });
+  return { ok: true, fee: parsed };
 }
 
 export function resolveCustomerShippingFee(input: {

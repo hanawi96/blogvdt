@@ -252,9 +252,9 @@ export async function listCustomers(
       : undefined;
   const where = and(visibility, search);
   const page = Math.max(1, filters.page);
-  const orderCount = sql<number>`coalesce(sum(case when ${orders.status} <> 'cancelled' and ${orders.compensation} = 0 then 1 else 0 end), 0)`;
-  const lastOrderAt = sql<number | null>`max(case when ${orders.status} <> 'cancelled' and ${orders.compensation} = 0 then ${orders.createdAt} end)`;
-  const spent = sql<number>`coalesce(sum(case when ${orders.status} <> 'cancelled' and ${orders.compensation} = 0 then ${orders.totalPrice} else 0 end), 0)`;
+  const orderCount = sql<number>`coalesce(sum(case when ${orders.status} <> 'cancelled' and ${orders.compensation} = 0 and ${orders.refused} = 0 then 1 else 0 end), 0)`;
+  const lastOrderAt = sql<number | null>`max(case when ${orders.status} <> 'cancelled' and ${orders.compensation} = 0 and ${orders.refused} = 0 then ${orders.createdAt} end)`;
+  const spent = sql<number>`coalesce(sum(case when ${orders.status} <> 'cancelled' and ${orders.compensation} = 0 and ${orders.refused} = 0 then ${orders.totalPrice} else 0 end), 0)`;
   const orderBy =
     filters.sort === 'orders'
       ? [desc(orderCount), desc(lastOrderAt), asc(customers.phone)]
@@ -455,8 +455,8 @@ export async function lookupCustomerByPhone(db: AppDb, rawPhone: string): Promis
   const recent = recentRows[0];
   if (!profile && !recent) return null;
   const countWhere = profile
-    ? and(eq(orders.customerId, profile.id), ne(orders.status, 'cancelled'), eq(orders.compensation, 0))
-    : and(eq(orders.phone, phone), ne(orders.status, 'cancelled'), eq(orders.compensation, 0));
+    ? and(eq(orders.customerId, profile.id), ne(orders.status, 'cancelled'), eq(orders.compensation, 0), eq(orders.refused, 0))
+    : and(eq(orders.phone, phone), ne(orders.status, 'cancelled'), eq(orders.compensation, 0), eq(orders.refused, 0));
   const countRows = await db.select({ value: sql<number>`count(*)` }).from(orders).where(countWhere);
   const customerName = profile?.name ?? recent?.customerName ?? '';
   const address = profile?.address ?? recent?.address ?? '';

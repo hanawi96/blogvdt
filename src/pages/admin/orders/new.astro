@@ -8,7 +8,7 @@ import { listStaffDiscountChoices } from '../../../features/discounts/discounts'
 import { createStaffOrder, getOrder } from '../../../features/orders/orders';
 import { orderLineSources, parseStaffCustomer, priceStaffLines, readStaffFlags, readStaffLineInputs, staffFlagForm, type StaffFlagForm, type StaffLineInput } from '../../../features/orders/staff';
 import { isShippingOrderCost, listOrderCosts } from '../../../features/costs/order-costs';
-import { baseCustomerShippingFee, qualifiesFreeShip, shipGroupOf } from '../../../features/shipping/customer-fee';
+import { loadCustomerShippingFee, qualifiesFreeShip, shipGroupOf } from '../../../features/shipping/customer-fee';
 import { listStaffPickerProducts, listStaffProductChoices } from '../../../features/products/public';
 import { createDb } from '../../../lib/db/client';
 import { getDbBinding } from '../../../lib/cloudflare/env';
@@ -34,7 +34,7 @@ const editorChoices = [...products, ...keptChoices.filter((choice) => !pickerIds
 
 const discountChoices = await listStaffDiscountChoices(db);
 const shippingCosts = (await listOrderCosts(db)).filter((cost) => cost.active && isShippingOrderCost(cost.name));
-const defaultShippingFeeAmount = baseCustomerShippingFee(shippingCosts);
+const defaultShippingFeeAmount = await loadCustomerShippingFee(db);
 const defaultShippingFee = defaultShippingFeeAmount > 0 ? groupDigits(String(defaultShippingFeeAmount), 8) : '';
 let formError = '';
 let lineError = '';

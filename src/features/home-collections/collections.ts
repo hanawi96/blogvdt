@@ -355,8 +355,8 @@ const columns = {
 
 const soldCount = sql<number>`(
   coalesce(${products.soldBase}, 0)
-  + coalesce((select sum(o.quantity) from orders o where o.product_id = ${products.id} and o.status <> 'cancelled' and o.compensation = 0), 0)
-  + coalesce((select sum(i.quantity) from order_items i join orders o2 on o2.id = i.order_id where i.product_id = ${products.id} and o2.status <> 'cancelled' and o2.compensation = 0), 0)
+  + coalesce((select sum(o.quantity) from orders o where o.product_id = ${products.id} and o.status <> 'cancelled' and o.compensation = 0 and o.refused = 0), 0)
+  + coalesce((select sum(i.quantity) from order_items i join orders o2 on o2.id = i.order_id where i.product_id = ${products.id} and o2.status <> 'cancelled' and o2.compensation = 0 and o2.refused = 0), 0)
 )`;
 
 export async function listHomeCollections(db: AppDb): Promise<HomeCollection[]> {

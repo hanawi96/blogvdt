@@ -89,6 +89,8 @@ describe('đơn hàng', () => {
     expect(isOrderListFilter('unshipped')).toBe(true);
     expect(isOrderListFilter('later')).toBe(true);
     expect(isOrderListFilter('lukewarm')).toBe(true);
+    expect(isOrderListFilter('ship_issue')).toBe(true);
+    expect(isOrderListFilter('refused')).toBe(true);
     expect(isOrderListFilter('new')).toBe(false);
     expect(orderListStatus(null)).toBe('unshipped');
     expect(orderListStatus(undefined)).toBe('unshipped');
@@ -97,19 +99,51 @@ describe('đơn hàng', () => {
     expect(orderListStatus('shipped')).toBe('shipped');
     expect(orderListStatus('lukewarm')).toBe('lukewarm');
     expect(orderListStatus('reship')).toBe('reship');
+    expect(orderListStatus('ship_issue')).toBe('ship_issue');
+    expect(orderListStatus('refused')).toBe('refused');
     expect(orderListStatus('processing')).toBe('processing');
     expect(orderListStatus('new')).toBe('unshipped');
   });
 
   it('select dưới mã đơn nhận đủ chế độ hàng đợi', () => {
-    expect(ORDER_QUEUE_MODES).toEqual(['unshipped', 'shipped', 'reship', 'later', 'lukewarm']);
+    expect(ORDER_QUEUE_MODES).toEqual([
+      'unshipped',
+      'shipped',
+      'ship_issue',
+      'reship',
+      'refused',
+      'later',
+      'lukewarm',
+    ]);
     expect(isOrderQueueMode('later')).toBe(true);
+    expect(isOrderQueueMode('refused')).toBe(true);
+    expect(isOrderQueueMode('ship_issue')).toBe(true);
     expect(isOrderQueueMode('priority')).toBe(false);
-    const base = { status: 'new', fulfillStatus: null as string | null, lukewarm: 0, shipOn: null as number | null };
+    const base = {
+      status: 'new',
+      fulfillStatus: null as string | null,
+      lukewarm: 0,
+      refused: 0,
+      shipIssue: 0,
+      shipOn: null as number | null,
+    };
     expect(orderQueueModeOf(base)).toBe('unshipped');
     expect(orderQueueModeOf({ ...base, lukewarm: 1 })).toBe('lukewarm');
     expect(orderQueueModeOf({ ...base, fulfillStatus: 'shipped', status: 'shipped' })).toBe('shipped');
+    expect(
+      orderQueueModeOf({ ...base, fulfillStatus: 'shipped', status: 'shipped', shipIssue: 1 }),
+    ).toBe('ship_issue');
     expect(orderQueueModeOf({ ...base, fulfillStatus: 'reship' })).toBe('reship');
+    expect(orderQueueModeOf({ ...base, fulfillStatus: 'shipped', status: 'shipped', refused: 1 })).toBe('refused');
+    expect(
+      orderQueueModeOf({
+        ...base,
+        fulfillStatus: 'shipped',
+        status: 'shipped',
+        refused: 1,
+        shipIssue: 1,
+      }),
+    ).toBe('refused');
     const future = Date.parse('2099-01-01T00:00:00+07:00');
     expect(orderQueueModeOf({ ...base, shipOn: future })).toBe('later');
   });
@@ -156,6 +190,7 @@ describe('đơn hàng', () => {
     expect(orderListTag('other')).toBe('');
     expect(orderListTag(null)).toBe('');
     expect(orderAdminQuery({ tag: ORDER_TAG_THE_TEN })).toContain('tag=the-ten');
+    expect(orderAdminQuery({ status: 'ship_issue' })).toContain('status=ship_issue');
     expect(orderAdminQuery({})).not.toContain('tag=');
   });
 

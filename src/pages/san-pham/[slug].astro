@@ -12,7 +12,6 @@ import ProductStory from '../../components/public/ProductStory.astro';
 import QtyStepper from '../../components/public/QtyStepper.astro';
 import WeightFitHint from '../../components/public/WeightFitHint.astro';
 import { needsQtyPicker, qtyBounds, qtyHint } from '../../features/products/qty';
-import { listOrderCosts } from '../../features/costs/order-costs';
 import { listPublicCommentThreads } from '../../features/product-comments/comments';
 import { listPublicComboPricing, type PublicComboPricing } from '../../features/home-collections/collections';
 import { addonShipHint, listPublicAddons, type PublicAddon } from '../../features/products/addons';
@@ -22,7 +21,7 @@ import { productRequiresTagName, TAG_NAME_MAX } from '../../features/products/ta
 import { requiresWeight, weightChips, weightExtras, weightFieldLabel, weightOptionLabel } from '../../features/products/weight';
 import { getPublicSite } from '../../features/settings/settings';
 import {
-  baseCustomerShippingFee,
+  loadCustomerShippingFee,
   productShipBadge,
   resolveCustomerShippingFee,
   shipGroupOf,
@@ -145,7 +144,7 @@ async function loadProduct(): Promise<{
     }
     const [product, shipBaseFee, addons, comboPricing] = await Promise.all([
       getPublicProduct(db, slug),
-      listOrderCosts(db).then((costs) => baseCustomerShippingFee(costs)),
+      loadCustomerShippingFee(db),
       listPublicAddons(db),
       listPublicComboPricing(db),
     ]);

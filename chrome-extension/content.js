@@ -51,6 +51,14 @@ let stickyZaloNameKey = '';
 let chatSwitchAt = 0;
 /** Tăng mỗi lần requestLookup — bỏ qua response cũ khi đổi chat nhanh. */
 let lookupRequestSeq = 0;
+/**
+ * Sau tạo/sửa đơn: giữ card + lookup theo SĐT trong cửa sổ ngắn.
+ * Tránh MutationObserver (Pancake mất .selected / Zalo đổi id) xóa card hoặc hủy request.
+ * @type {{ phone: string, until: number } | null}
+ */
+let orderCardPin = null;
+/** Cửa sổ pin card sau tạo/sửa đơn (ms). */
+const ORDER_CARD_PIN_MS = 2800;
 let debounceTimer = 0;
 let addrScanTimer = 0;
 let posOrigin = '';
@@ -2566,6 +2574,7 @@ function renderCustomer(root, customer) {
   activeCustomer = customer;
   const baseStatus = recent.fulfillLabel || recent.statusLabel || '';
   const place = shortProvince(customer.provinceLabel);
+  const customerName = String(customer.customerName || '').trim();
   const shipped = isShippedRecent(recent);
   const shippedAt = Number(recent.shippedAt);
   // API mới đã gắn ngày vào fulfillLabel; fallback khi chỉ có shippedAt.
@@ -2587,6 +2596,11 @@ function renderCustomer(root, customer) {
     <div class="vdt-customer-card${canMutate ? ' is-editable' : ''}${priorityOn && canMutate ? ' is-priority' : ''}${lineSaving ? ' is-saving' : ''}${customerDeleteConfirm ? ' is-confirm-delete' : ''}">
       <div class="vdt-customer-row">
         <span class="vdt-pill vdt-pill-status">${escapeHtml(status)}</span>
+        ${
+          customerName
+            ? `<span class="vdt-pill vdt-pill-name" title="${escapeAttr(customerName)}">${escapeHtml(customerName)}</span>`
+            : ''
+        }
         <button type="button" class="vdt-pill vdt-pill-phone" data-vdt-copy-phone="${escapeAttr(customer.phone)}" title="Sao chép SĐT" aria-label="Sao chép ${escapeAttr(customer.phone)}">${escapeHtml(customer.phone)}</button>
         <span class="vdt-date">${escapeHtml(dayLabel(recent.createdAt))}</span>
         <div class="vdt-customer-actions">
@@ -3042,6 +3056,21 @@ function postToPos(payload, force = false) {
   }
 }
 
+function orderCardPinActive(phone = '') {
+  if (!orderCardPin || Date.now() > orderCardPin.until) {
+    if (orderCardPin && Date.now() > orderCardPin.until) orderCardPin = null;
+    return false;
+  }
+  if (phone) return orderCardPin.phone === phone;
+  return true;
+}
+
+function pinOrderCard(phone) {
+  const normalized = normalizePhone(phone) || String(phone || '').trim();
+  if (!normalized) return;
+  orderCardPin = { phone: normalized, until: Date.now() + ORDER_CARD_PIN_MS };
+}
+
 /**
  * @param {string} phone
  * @param {string} convId
@@ -3052,10 +3081,12 @@ function requestLookup(phone, convId, name, opts = {}) {
   const root = ensureRoot();
   const channel = chatChannel();
   const forceRefresh = Boolean(opts.forceRefresh);
-  const seq = ++lookupRequestSeq;
   const expectedConv = convId || '';
 
+  // Kiểm tra conv TRƯỚC khi ++seq — tránh hủy lookup đang chạy rồi return sớm.
   if (!sameConversation(expectedConv)) return;
+
+  const seq = ++lookupRequestSeq;
 
   let cached = getLookupCache(phone);
   if (cached && lookupCacheMissingShipDate(cached)) {
@@ -3144,29 +3175,41 @@ function syncFromPage() {
   const convId = selectedConversationId();
   const name = readChatName();
   const openedNewChat = Boolean(convId && convId !== lastConvId);
+  const pinActive = orderCardPinActive();
 
   // Đổi chat trước khi đọc SĐT — cắt đơn active + bật grace (không tin bubble DOM cũ).
+  // Trong cửa sổ pin sau tạo đơn: chỉ cập nhật convId (Zalo đổi g… / Pancake nháy), không hủy card/lookup.
   if (openedNewChat) {
-    chatSwitchAt = Date.now();
-    lookupRequestSeq += 1;
-    lastConvId = convId;
-    lastPhone = '';
-    lastName = '';
-    clearActiveCustomerState(root);
-    if (channel) chatPhoneSaveAttempted.delete(chatCacheKey(channel, convId));
-    if (channel === 'zalo') {
-      stickyZaloChatId = convId;
-      stickyZaloNameKey = readZaloNameChatId();
-      for (const id of zaloChatIdCandidates()) chatPhoneSaveAttempted.delete(chatCacheKey(channel, id));
+    if (pinActive) {
+      lastConvId = convId;
+      if (channel === 'zalo') {
+        stickyZaloChatId = convId;
+        stickyZaloNameKey = readZaloNameChatId();
+      }
+    } else {
+      chatSwitchAt = Date.now();
+      lookupRequestSeq += 1;
+      lastConvId = convId;
+      lastPhone = '';
+      lastName = '';
+      clearActiveCustomerState(root);
+      if (channel) chatPhoneSaveAttempted.delete(chatCacheKey(channel, convId));
+      if (channel === 'zalo') {
+        stickyZaloChatId = convId;
+        stickyZaloNameKey = readZaloNameChatId();
+        for (const id of zaloChatIdCandidates()) chatPhoneSaveAttempted.delete(chatCacheKey(channel, id));
+      }
+      window.setTimeout(() => {
+        if (!isExtensionAlive()) return;
+        if (!sameConversation(convId)) return;
+        scheduleSync(0);
+      }, CHAT_SWITCH_PHONE_GRACE_MS + 40);
     }
-    window.setTimeout(() => {
-      if (!isExtensionAlive()) return;
-      if (!sameConversation(convId)) return;
-      scheduleSync(0);
-    }, CHAT_SWITCH_PHONE_GRACE_MS + 40);
   }
 
   if (!convId) {
+    // DOM list ảo hóa / mất .selected tạm thời — đừng xóa card vừa tạo.
+    if (pinActive) return;
     lastConvId = '';
     lastPhone = '';
     lastName = '';
@@ -3176,7 +3219,8 @@ function syncFromPage() {
     return;
   }
 
-  const phoneGrace = openedNewChat || inChatSwitchPhoneGrace();
+  // Pin sau tạo đơn: id chat có thể đổi nhưng không phải đổi hội thoại thật → không bật grace SĐT.
+  const phoneGrace = (!pinActive && openedNewChat) || inChatSwitchPhoneGrace();
   const trustedPhone = readTrustedPhone({ allowBubbles: !phoneGrace });
   let cachedPhone = null;
   if (channel && convId) {
@@ -3206,11 +3250,20 @@ function syncFromPage() {
   }
 
   if (!phoneForHeader) {
+    // Đang pin card sau tạo đơn — đừng ghi đè bằng «Đang lấy SĐT…».
+    if (pinActive) return;
     if (channel) requestChatPhoneMap(channel, convId, name || '');
     return;
   }
 
+  // Đổi sang SĐT khác trong lúc pin → bỏ pin, cho sync bình thường.
+  if (pinActive && phoneForHeader && orderCardPin && phoneForHeader !== orderCardPin.phone) {
+    orderCardPin = null;
+  }
+
   if (phoneForHeader === lastPhone && !openedNewChat) return;
+  // Còn pin đúng SĐT vừa tạo đơn → khỏi lookup trùng / khỏi đụng seq.
+  if (orderCardPinActive(phoneForHeader) && phoneForHeader === lastPhone) return;
   lastPhone = phoneForHeader;
   postCustomerFill({ phone: phoneForHeader, name: name || '', channel, chatId: convId });
   requestLookup(phoneForHeader, convId, name || '', { forceRefresh: openedNewChat });
@@ -3933,9 +3986,10 @@ async function mount() {
       if (channel && chatId) persistChatPhone(channel, chatId, phone, name);
       schedulePendingRefresh(200);
       scheduleTodayStatsRefresh(150);
-      // Luôn tra lại để hiện card đơn vừa tạo/sửa — không phụ thuộc lastPhone.
-      lastPhone = '';
-      requestLookup(phone, chatId || lastConvId, name);
+      // Tra theo SĐT (không gắn convId) + pin ngắn: DOM chat nhấp nháy không hủy card/lookup.
+      pinOrderCard(phone);
+      lastPhone = phone;
+      requestLookup(phone, '', name, { forceRefresh: true });
       return;
     }
     if (data.type === 'vdt-send-confirm') {
@@ -4019,6 +4073,7 @@ try {
         stickyZaloChatId = '';
         stickyZaloNameKey = '';
         chatSwitchAt = 0;
+        orderCardPin = null;
         lookupRequestSeq += 1;
         lastPhone = '';
         lastName = '';

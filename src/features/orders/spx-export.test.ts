@@ -29,6 +29,7 @@ function sample(partial: Partial<SpxExportOrder> & Pick<SpxExportOrder, 'id' | '
     status: 'confirmed',
     fulfillStatus: null,
     source: 'web',
+    refused: 0,
     shipOn: null,
     totalPrice: 200000,
     payState: 'cod',

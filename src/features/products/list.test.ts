@@ -235,6 +235,21 @@ describe('danh sách sản phẩm', () => {
     expect(rejected.ok).toBe(false);
     if (!rejected.ok) expect(rejected.errors.rating).toContain('0 đến 5');
   });
+
+  it('nhận lượt bán chỉnh tay (soldBase)', () => {
+    const form = productForm();
+    form.set('soldBase', '120');
+    const parsed = parseProductForm(form);
+    expect(parsed.ok && parsed.input.soldBase).toBe(120);
+
+    const empty = productForm();
+    const defaults = parseProductForm(empty);
+    expect(defaults.ok && defaults.input.soldBase).toBe(0);
+
+    const bad = productForm();
+    bad.set('soldBase', '-3');
+    expect(parseProductForm(bad).ok).toBe(false);
+  });
 });
 
 function productForm(): FormData {

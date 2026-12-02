@@ -1,4 +1,4 @@
-import { and, count, eq, gte, inArray, isNotNull, ne, sql } from 'drizzle-orm';
+import { and, count, eq, gte, inArray, isNotNull, ne, or, sql } from 'drizzle-orm';
 
 import type { AppDb } from '../../lib/db/client';
 import { routes } from '../../lib/routes';
@@ -41,8 +41,16 @@ const dayVn = sql<string>`strftime('%Y-%m-%d', ${orders.createdAt} / 1000, 'unix
 /** Giờ 00–23 theo lịch VN. */
 const hourVn = sql<string>`strftime('%H', ${orders.createdAt} / 1000, 'unixepoch', '+7 hours')`;
 
-/** Không hủy, không gửi bù — mọi KPI/biểu đồ/top bán. */
-const statsOk = sql`${orders.status} <> 'cancelled' AND ${orders.compensation} = 0`;
+/** Không hủy, không gửi bù, không khách không nhận — mọi KPI/biểu đồ/top bán. */
+const statsOk = sql`${orders.status} <> 'cancelled' AND ${orders.compensation} = 0 AND ${orders.refused} = 0`;
+/** Đơn từng gửi (theo shipped_at): còn tính cả khách không nhận để đo tỷ lệ giao thành công. */
+const deliveryBase = sql`${orders.status} <> 'cancelled' AND ${orders.compensation} = 0 AND ${orders.shippedAt} is not null`;
+/** Hàng đợi «Chờ gửi lại» đang mở. */
+const reshipOpen = sql`${orders.fulfillStatus} = 'reship' AND ${orders.status} <> 'cancelled' AND ${orders.status} <> 'completed' AND ${orders.compensation} = 0`;
+/** Hàng đợi «Hời hợt» đang mở (chưa gửi xong / chưa kết thúc). */
+const lukewarmOpen = sql`${orders.lukewarm} = 1 AND ${orders.status} <> 'cancelled' AND ${orders.status} <> 'completed' AND ${orders.compensation} = 0 AND (${orders.fulfillStatus} is null or ${orders.fulfillStatus} = 'unshipped')`;
+/** Hàng đợi «Sự cố giao» đang mở (đã gửi, chưa không nhận / chưa kết thúc). */
+const shipIssueOpen = sql`${orders.shipIssue} = 1 AND ${orders.refused} = 0 AND ${orders.status} <> 'cancelled' AND ${orders.status} <> 'completed' AND ${orders.compensation} = 0 AND (${orders.fulfillStatus} = 'shipped' or (${orders.fulfillStatus} is null and ${orders.status} = 'shipped'))`;
 const costed = sql`${orders.costGoods} is not null and ${orders.costExtra} is not null`;
 const profitExpr = sql`${orders.totalPrice} - ${orders.costGoods} - ${orders.costExtra} - coalesce(${orders.shippingCost}, 0)`;
 
@@ -96,7 +104,9 @@ async function loadPeriodSold(db: AppDb, currentStart: number, previousStart: nu
 async function loadPeriodKpi(db: AppDb, currentStart: number, previousStart: number) {
   const inCurrent = sql`${orders.createdAt} >= ${currentStart}`;
   const inPrevious = sql`${orders.createdAt} < ${currentStart}`;
-  const [rows, sold] = await Promise.all([
+  const shipCurrent = sql`${orders.shippedAt} >= ${currentStart}`;
+  const shipPrevious = sql`${orders.shippedAt} is not null and ${orders.shippedAt} < ${currentStart} and ${orders.shippedAt} >= ${previousStart}`;
+  const [rows, sold, delivery] = await Promise.all([
     db
       .select({
         curOrders: num(sql`sum(case when ${inCurrent} and ${statsOk} then 1 else 0 end)`),
@@ -110,8 +120,28 @@ async function loadPeriodKpi(db: AppDb, currentStart: number, previousStart: num
       .from(orders)
       .where(gte(orders.createdAt, previousStart)),
     loadPeriodSold(db, currentStart, previousStart),
+    db
+      .select({
+        curShipped: num(sql`sum(case when ${shipCurrent} and ${deliveryBase} then 1 else 0 end)`),
+        curRefused: num(sql`sum(case when ${shipCurrent} and ${deliveryBase} and ${orders.refused} = 1 then 1 else 0 end)`),
+        prevShipped: num(sql`sum(case when ${shipPrevious} and ${deliveryBase} then 1 else 0 end)`),
+        prevRefused: num(sql`sum(case when ${shipPrevious} and ${deliveryBase} and ${orders.refused} = 1 then 1 else 0 end)`),
+        openReship: num(sql`sum(case when ${reshipOpen} then 1 else 0 end)`),
+        openLukewarm: num(sql`sum(case when ${lukewarmOpen} then 1 else 0 end)`),
+        openShipIssue: num(sql`sum(case when ${shipIssueOpen} then 1 else 0 end)`),
+      })
+      .from(orders)
+      .where(
+        or(
+          and(isNotNull(orders.shippedAt), gte(orders.shippedAt, previousStart)),
+          eq(orders.fulfillStatus, 'reship'),
+          eq(orders.lukewarm, 1),
+          eq(orders.shipIssue, 1),
+        ),
+      ),
   ]);
   const row = rows[0];
+  const del = delivery[0];
   return {
     curOrders: row?.curOrders ?? 0,
     curRevenue: row?.curRevenue ?? 0,
@@ -122,6 +152,13 @@ async function loadPeriodKpi(db: AppDb, currentStart: number, previousStart: num
     prevRevenue: row?.prevRevenue ?? 0,
     prevProfit: row?.prevProfit ?? 0,
     prevSold: sold.prevSold,
+    curShipped: del?.curShipped ?? 0,
+    curRefused: del?.curRefused ?? 0,
+    prevShipped: del?.prevShipped ?? 0,
+    prevRefused: del?.prevRefused ?? 0,
+    openReship: del?.openReship ?? 0,
+    openLukewarm: del?.openLukewarm ?? 0,
+    openShipIssue: del?.openShipIssue ?? 0,
   };
 }
 
@@ -349,7 +386,12 @@ async function loadBySource(db: AppDb, start: number): Promise<DashboardRankItem
 }
 
 async function loadSoldParts(db: AppDb, start: number) {
-  const inRange = and(gte(orders.createdAt, start), eq(orders.compensation, 0), ne(orders.status, 'cancelled'));
+  const inRange = and(
+    gte(orders.createdAt, start),
+    eq(orders.compensation, 0),
+    eq(orders.refused, 0),
+    ne(orders.status, 'cancelled'),
+  );
   const legacyOnly = sql`not exists (select 1 from order_items where order_items.order_id = ${orders.id})`;
   return Promise.all([
     db
@@ -416,12 +458,21 @@ async function loadBreakdown(db: AppDb, start: number): Promise<DashboardBreakdo
 }
 
 function buildKpi(raw: Awaited<ReturnType<typeof loadPeriodKpi>>): DashboardKpi {
+  const delivered = Math.max(0, raw.curShipped - raw.curRefused);
   return {
     orders: raw.curOrders,
     revenue: raw.curRevenue,
     profit: raw.curProfit,
     sold: raw.curSold,
     costedOrders: raw.curCosted,
+    delivery: {
+      shipped: raw.curShipped,
+      refused: raw.curRefused,
+      delivered,
+      reship: raw.openReship,
+      lukewarm: raw.openLukewarm,
+      shipIssue: raw.openShipIssue,
+    },
     deltas: {
       orders: describeDelta(percentChange(raw.curOrders, raw.prevOrders)),
       revenue: describeDelta(percentChange(raw.curRevenue, raw.prevRevenue)),

@@ -120,6 +120,7 @@ export type TrackingContentLine = {
 /**
  * Payload sự kiện ViewContent / Purchase.
  * amount+currency bắt buộc với Purchase; contents dùng slug sản phẩm làm content_ids.
+ * transactionId (mã đơn) chống đếm trùng conversion khi F5 trang cảm ơn.
  */
 export type TrackingPayload = {
   amount?: number;
@@ -127,6 +128,8 @@ export type TrackingPayload = {
   contentName?: string;
   contentType?: 'product' | 'product_group';
   contents?: TrackingContentLine[];
+  /** Mã đơn VD… — chỉ dùng cho purchase / conversion. */
+  transactionId?: string;
 };
 
 /** @deprecated Dùng TrackingPayload — giữ alias để tương thích import cũ. */
@@ -147,7 +150,16 @@ type SafePayload = {
   contentName: string | null;
   contentType: 'product' | 'product_group' | null;
   contents: Array<{ id: string; quantity: number }>;
+  transactionId: string | null;
 };
+
+/** Chỉ nhận mã đơn đúng định dạng website — tránh nội suy chuỗi tùy ý vào script. */
+const TRANSACTION_ID_PATTERN = /^VD\d{8}-\d{4}$/;
+
+function safeTransactionId(value: string): string | null {
+  const text = value.trim().toUpperCase();
+  return TRANSACTION_ID_PATTERN.test(text) ? text : null;
+}
 
 function safeContentId(id: string): string | null {
   const text = id.trim();
@@ -177,11 +189,19 @@ function safeMoney(amount: unknown, currency: unknown): { amount: number; curren
 
 /** Chuẩn hóa payload trước khi nội suy vào script (bỏ field sai / nguy hiểm). */
 export function sanitizeTrackingPayload(raw: TrackingPayload | null | undefined): SafePayload {
-  const empty: SafePayload = { amount: null, currency: null, contentName: null, contentType: null, contents: [] };
+  const empty: SafePayload = {
+    amount: null,
+    currency: null,
+    contentName: null,
+    contentType: null,
+    contents: [],
+    transactionId: null,
+  };
   if (!raw || typeof raw !== 'object') return empty;
   const money = safeMoney(raw.amount, raw.currency);
   const contentName = typeof raw.contentName === 'string' ? safeContentName(raw.contentName) : null;
   const contentType = raw.contentType === 'product' || raw.contentType === 'product_group' ? raw.contentType : null;
+  const transactionId = typeof raw.transactionId === 'string' ? safeTransactionId(raw.transactionId) : null;
   const contents: Array<{ id: string; quantity: number }> = [];
   if (Array.isArray(raw.contents)) {
     for (const line of raw.contents) {
@@ -198,6 +218,7 @@ export function sanitizeTrackingPayload(raw: TrackingPayload | null | undefined)
     contentName,
     contentType: contents.length > 0 ? contentType : null,
     contents,
+    transactionId,
   };
 }
 
@@ -272,15 +293,19 @@ export function buildTrackingSnippets(
     if (tracking.gaMeasurementId) lines.push(`gtag('config','${tracking.gaMeasurementId}');`);
     if (tracking.googleAdsId) lines.push(`gtag('config','${tracking.googleAdsId}');`);
     if (event === 'lead' || (event === 'purchase' && purchaseMoney)) {
+      const txPart = payload.transactionId ? `,'transaction_id':'${payload.transactionId}'` : '';
       if (tracking.gaMeasurementId) {
         lines.push(
           event === 'purchase' && purchaseMoney
-            ? `gtag('event','purchase',{value:${purchaseMoney.amount},currency:'${purchaseMoney.currency}'});`
+            ? `gtag('event','purchase',{value:${purchaseMoney.amount},currency:'${purchaseMoney.currency}'${txPart}});`
             : `gtag('event','generate_lead');`,
         );
       }
       if (tracking.googleAdsId && tracking.googleAdsLabel) {
-        const extra = event === 'purchase' && purchaseMoney ? `,'value':${purchaseMoney.amount},'currency':'${purchaseMoney.currency}'` : '';
+        const extra =
+          event === 'purchase' && purchaseMoney
+            ? `,'value':${purchaseMoney.amount},'currency':'${purchaseMoney.currency}'${txPart}`
+            : '';
         lines.push(`gtag('event','conversion',{'send_to':'${tracking.googleAdsId}/${tracking.googleAdsLabel}'${extra}});`);
       }
     }

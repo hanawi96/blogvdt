@@ -131,6 +131,8 @@ export type ProductInput = {
   status: ProductStatus;
   sortOrder: number;
   stockQty: number;
+  /** Cộng thêm vào số lượng đã bán từ đơn (hiển thị catalog/public). */
+  soldBase: number;
   rating: number;
   seoTitle: string | null;
   metaDescription: string | null;
@@ -288,18 +290,18 @@ export async function listProducts(
   };
 }
 
-// Số lượng đã bán = sold_base + đơn một mẫu (không có order_items) + dòng order_items; bỏ hủy + gửi bù.
+// Số lượng đã bán = sold_base + đơn một mẫu (không có order_items) + dòng order_items; bỏ hủy + gửi bù + không nhận.
 const soldQty = sql<number>`(
   coalesce(${products.soldBase}, 0)
   + coalesce((
     select sum(o.quantity) from orders o
-    where o.product_id = ${products.id} and o.status <> 'cancelled' and o.compensation = 0
+    where o.product_id = ${products.id} and o.status <> 'cancelled' and o.compensation = 0 and o.refused = 0
       and not exists (select 1 from order_items i where i.order_id = o.id)
   ), 0)
   + coalesce((
     select sum(i.quantity) from order_items i
     join orders o2 on o2.id = i.order_id
-    where i.product_id = ${products.id} and o2.status <> 'cancelled' and o2.compensation = 0
+    where i.product_id = ${products.id} and o2.status <> 'cancelled' and o2.compensation = 0 and o2.refused = 0
   ), 0)
 )`;
 
@@ -499,6 +501,7 @@ function productValues(input: ProductInput, now: number) {
     status: input.status,
     sortOrder: input.sortOrder,
     stockQty: input.stockQty,
+    soldBase: input.soldBase,
     rating: input.rating,
     seoTitle: input.seoTitle,
     metaDescription: input.metaDescription,

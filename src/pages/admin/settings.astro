@@ -316,7 +316,11 @@ function tabQuery(value: string | null): string {
     </div>
 
     <div class="settings-panel" data-settings-panel="tracking" hidden={activeTab !== 'tracking'}>
-      <p class="seo-hint mb-3">Mã theo dõi mặc định cho toàn site và các trang đích. Mỗi trang đích có thể nhập mã riêng để ghi đè. Để trống nếu chưa chạy quảng cáo.</p>
+      <p class="seo-hint mb-3">
+        Mã theo dõi mặc định cho toàn site. Để trống nếu chưa chạy quảng cáo. Google Ads: tạo hành động chuyển đổi
+        <strong>Purchase / Mua hàng</strong> trong tài khoản Ads, dán ID + nhãn bên dưới, rồi kiểm tra bằng Tag Assistant
+        (trang chủ thấy thẻ AW; sau đơn thử, trang cảm ơn thấy sự kiện conversion).
+      </p>
       <label class="block">
         <span class="mb-1 block font-semibold">Meta Pixel ID (Facebook)</span>
         <input class="field" name="meta_pixel_id" inputmode="numeric" maxlength="40" placeholder="Ví dụ 123456789012345" value={values.meta_pixel_id} />
@@ -332,13 +336,16 @@ function tabQuery(value: string | null): string {
       <label class="mt-4 block">
         <span class="mb-1 block font-semibold">Google Ads — ID chuyển đổi</span>
         <input class="field" name="google_ads_id" maxlength="40" placeholder="AW-123456789" value={values.google_ads_id} />
-        <span class="seo-hint">Dạng AW-123456789. Dùng để đo chuyển đổi Google Ads (khác GA4).</span>
+        <span class="seo-hint">Dạng AW-123456789. Lấy từ mã thẻ chuyển đổi Google Ads (khác GA4).</span>
         {errors.google_ads_id && <span class="error-text">{errors.google_ads_id}</span>}
       </label>
       <label class="mt-4 block">
-        <span class="mb-1 block font-semibold">Google Ads — nhãn chuyển đổi</span>
+        <span class="mb-1 block font-semibold">Google Ads — nhãn chuyển đổi Purchase</span>
         <input class="field" name="google_ads_label" maxlength="60" placeholder="abcDEfghIJ" value={values.google_ads_label} />
-        <span class="seo-hint">Phần sau dấu gạch chéo trong mã chuyển đổi Google Ads.</span>
+        <span class="seo-hint">
+          Phần sau dấu / trong send_to (vd. AW-123/abcDEfghIJ → abcDEfghIJ). Dùng nhãn của hành động
+          <strong>Purchase</strong>; website bắn conversion khi khách vào trang cảm ơn sau đặt hàng.
+        </span>
         {errors.google_ads_label && <span class="error-text">{errors.google_ads_label}</span>}
       </label>
       <label class="mt-4 block">

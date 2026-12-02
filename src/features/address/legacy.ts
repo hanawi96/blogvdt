@@ -1072,13 +1072,19 @@ function restCovered(rest: readonly string[], district: readonly string[], provi
   if (rest.length === 0) return true;
   const cover = [...district, ...province];
   // Cho phép số nhà/đường còn lại; chỉ bắt buộc đúng huyện/tỉnh nếu chúng xuất hiện trong câu.
+  const provinceFully =
+    province.length > 0 && province.every((token) => tokensInclude(rest, token));
   if (province.length > 0) {
     const provinceHit = province.some((token) => tokensInclude(rest, token));
-    if (provinceHit && !province.every((token) => tokensInclude(rest, token))) return false;
+    if (provinceHit && !provinceFully) return false;
   }
   if (district.length > 0) {
     const districtHit = district.some((token) => tokensInclude(rest, token));
-    if (districtHit && !district.every((token) => tokensInclude(rest, token))) return false;
+    // Đủ tỉnh mới thì không bắt huyện: tránh «hưng» (Hưng Yên) bị coi là nửa «Đông Hưng»
+    // khi Thái Bình đã alias → Hưng Yên và câu không ghi huyện.
+    if (districtHit && !district.every((token) => tokensInclude(rest, token)) && !provinceFully) {
+      return false;
+    }
   }
   if (cover.length === 0) return true;
   // Giữ số (P.5/Q.8); bỏ nhiễu đường + nhãn hành chính còn sót (quan/huyen…).

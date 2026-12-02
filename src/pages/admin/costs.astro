@@ -16,8 +16,14 @@ import {
   type OrderCost,
 } from '../../features/costs/order-costs';
 import { adDayKey, adSpendFor, deleteAdSpend, listAdSpend, saveAdSpend, type AdRow } from '../../features/costs/ads';
+import {
+  DEFAULT_CUSTOMER_SHIPPING_FEE,
+  loadCustomerShippingFee,
+  saveCustomerShippingFee,
+} from '../../features/shipping/customer-fee';
 import { createDb } from '../../lib/db/client';
 import { getDbBinding } from '../../lib/cloudflare/env';
+import { groupDigits } from '../../lib/group-digits';
 import { formatVnd } from '../../lib/money';
 import { routes } from '../../lib/routes';
 
@@ -39,9 +45,11 @@ function isTab(value: string | null): value is Tab {
 
 let formError = '';
 let adError = '';
+let shipFeeError = '';
 let saveFailed = false;
 const adValues = { kind: 'rate', day: '', amount: '' };
 const values = { id: '', name: '', kind: 'fixed', value: '', active: true };
+let customerShipFeeForm = groupDigits(String(DEFAULT_CUSTOMER_SHIPPING_FEE), 8);
 
 function amountText(cost: Pick<OrderCost, 'kind' | 'value'>): string {
   return cost.kind === 'percent' ? formatPercentBp(cost.value) : String(cost.value);
@@ -109,6 +117,12 @@ if (Astro.request.method === 'POST') {
     if (saved.ok) return Astro.redirect(costsUrl({ tab: 'ads', notice: 'ad-saved' }), 303);
     Astro.response.status = 422;
     adError = saved.error;
+  } else if (intent === 'customer-ship-fee') {
+    customerShipFeeForm = groupDigits(read('customerShippingFee'), 8);
+    const saved = await saveCustomerShippingFee(db, customerShipFeeForm);
+    if (saved.ok) return Astro.redirect(costsUrl({ tab: 'costs', notice: 'ship-fee-saved' }), 303);
+    Astro.response.status = 422;
+    shipFeeError = saved.error;
   } else if (intent === 'save') {
     values.id = id ? String(id) : '';
     values.name = read('name');
@@ -154,6 +168,13 @@ try {
   console.error(JSON.stringify({ event: 'order_cost_list_failed', name: error instanceof Error ? error.name : 'unknown' }));
   loadError = 'Không tải được danh sách chi phí.';
 }
+try {
+  if (!shipFeeError) {
+    customerShipFeeForm = groupDigits(String(await loadCustomerShippingFee(db)), 8);
+  }
+} catch (error) {
+  console.error(JSON.stringify({ event: 'customer_ship_fee_load_failed', name: error instanceof Error ? error.name : 'unknown' }));
+}
 
 let adRows: AdRow[] = [];
 try {
@@ -179,11 +200,13 @@ const noticeText =
     ? 'Đã lưu chi phí.'
     : notice === 'deleted'
       ? 'Đã xóa chi phí.'
-      : notice === 'ad-saved'
-        ? 'Đã lưu chi phí quảng cáo.'
-        : notice === 'ad-deleted'
-          ? 'Đã xóa mục quảng cáo.'
-          : '';
+      : notice === 'ship-fee-saved'
+        ? 'Đã lưu phí ship thu khách.'
+        : notice === 'ad-saved'
+          ? 'Đã lưu chi phí quảng cáo.'
+          : notice === 'ad-deleted'
+            ? 'Đã xóa mục quảng cáo.'
+            : '';
 const errorText = errorCode === 'missing' ? 'Không tìm thấy chi phí.' : '';
 
 const requestedTab = Astro.url.searchParams.get('tab');
@@ -205,12 +228,39 @@ const activeTab: Tab = adError || notice.startsWith('ad-') ? 'ads' : isTab(reque
     {formError && !dialogOpen && <p class="error-text mb-4" role="alert">{formError}</p>}
 
     <div id="costs-panel" role="tabpanel" data-costs-panel="costs" hidden={activeTab !== 'costs'}>
+      <section class="dash-card mb-4" aria-labelledby="customer-ship-fee-title">
+        <div class="dash-card-head">
+          <h2 id="customer-ship-fee-title">Phí ship thu khách</h2>
+        </div>
+        <p class="seo-hint mb-3">
+          Số mặc định khách phải trả khi đặt hàng / tạo đơn (có thể sửa từng đơn). Độc lập với khoản «Phí vận chuyển» bên dưới — đó là vốn ship thật trừ lãi.
+        </p>
+        <form method="post" data-busy class="flex flex-wrap items-end gap-3">
+          <input type="hidden" name="csrf" value={session.csrfToken} />
+          <input type="hidden" name="intent" value="customer-ship-fee" />
+          <label class="block min-w-[10rem]">
+            <span class="od-label">Số tiền (đồng)</span>
+            <input
+              class="field"
+              name="customerShippingFee"
+              inputmode="numeric"
+              maxlength="10"
+              autocomplete="off"
+              data-group-digits="8"
+              value={customerShipFeeForm}
+              required
+            />
+          </label>
+          <button class="btn btn-primary" type="submit">Lưu phí ship thu khách</button>
+        </form>
+        {shipFeeError && <p class="error-text mt-3" role="alert">{shipFeeError}</p>}
+      </section>
       <div data-costs-content>
         {
           costs.length === 0 && !loadError ? (
             <section class="cms-empty" data-costs-empty>
               <h2 class="cms-empty-title">Chưa có chi phí theo đơn nào</h2>
-              <p class="cms-empty-text">Thêm hộp đựng, ship, thuế… để hệ thống tính lợi nhuận mỗi đơn. Đơn mới sẽ lưu lại các khoản đang bật tại thời điểm đặt.</p>
+              <p class="cms-empty-text">Thêm hộp đựng, ship (vốn), thuế… để hệ thống tính lợi nhuận mỗi đơn. Đơn mới sẽ lưu lại các khoản đang bật tại thời điểm đặt.</p>
               <button class="btn btn-primary" type="button" data-cost-new><AdminPlusIcon />Thêm chi phí đầu tiên</button>
             </section>
           ) : costs.length > 0 ? (

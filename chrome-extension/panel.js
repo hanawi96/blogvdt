@@ -1833,12 +1833,14 @@
         const sold = Math.max(0, Math.floor(Number(product.sold) || 0));
         const soldLabel = sold.toLocaleString('vi-VN');
         const photo = product.coverUrl
-          ? `<img class="pick-photo" src="${escapeHtml(product.coverUrl)}" alt="" width="72" height="72" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-fallback="1" />`
+          ? `<button type="button" class="pick-photo-btn" data-pick-photo="${escapeHtml(product.coverUrl)}" title="Xem ảnh gốc" aria-label="Xem ảnh gốc ${escapeHtml(product.name)}">
+              <img class="pick-photo" src="${escapeHtml(product.coverUrl)}" alt="" width="72" height="72" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-fallback="1" />
+            </button>`
           : `<span class="pick-photo is-empty" aria-hidden="true">SP</span>`;
         return `<div class="pick-card${open ? ' is-open' : ''}${added ? ' is-added' : ''}" data-pick-card="${product.id}">
           <div class="pick-row">
+            ${photo}
             <button type="button" class="pick-item" data-pick-toggle="${product.id}" aria-expanded="${open ? 'true' : 'false'}">
-              ${photo}
               <span class="pick-copy">
                 <span class="pick-name">${escapeHtml(product.name)}</span>
                 <span class="pick-meta">
@@ -2192,11 +2194,11 @@
     return 'Nhận hàng thanh toán';
   }
 
-  /** Nhãn size gửi khách — 4kg thêm ghi chú trừ hao. */
+  /** Nhãn size gửi khách — mọi cân nặng đều ghi chú trừ hao. */
   function formatConfirmSize(weight) {
     const size = String(weight || '').trim();
     if (!size) return '';
-    return /^4\s*kg$/i.test(size) ? `${size} (sẽ làm trừ hao)` : size;
+    return `${size} (sẽ làm trừ hao)`;
   }
 
   /**
@@ -2644,6 +2646,19 @@
       const target = event.target;
       if (!(target instanceof Element)) return;
 
+      const photoBtn = target.closest('[data-pick-photo]');
+      if (photoBtn instanceof HTMLElement) {
+        const url = String(photoBtn.getAttribute('data-pick-photo') || '').trim();
+        if (url) {
+          try {
+            window.open(url, '_blank', 'noopener,noreferrer');
+          } catch {
+            /* popup blocked / extension context */
+          }
+        }
+        return;
+      }
+
       const customBtn = target.closest('[data-pick-custom]');
       if (customBtn instanceof HTMLElement) {
         const product = products.find((item) => String(item.id) === customBtn.getAttribute('data-pick-custom'));
@@ -2746,7 +2761,8 @@
         span.className = 'pick-photo is-empty';
         span.setAttribute('aria-hidden', 'true');
         span.textContent = 'SP';
-        img.replaceWith(span);
+        const host = img.closest('[data-pick-photo]');
+        (host instanceof HTMLElement ? host : img).replaceWith(span);
       },
       true,
     );
@@ -2988,10 +3004,11 @@
     if (shipFeeEl instanceof HTMLInputElement) shipFeeEl.value = defaultShipFee;
     if (shipNoteEl instanceof HTMLElement) {
       const costs = data.shippingCosts || [];
-      shipNoteEl.textContent =
+      const costNote =
         costs.length === 0
-          ? 'Phí ship vốn chưa khai trong chi phí đơn.'
-          : `Phí ship vốn: ${costs.map((cost) => `${cost.name}`).join(', ')}.`;
+          ? 'Vốn ship chưa khai trong chi phí đơn.'
+          : `Vốn ship: ${costs.map((cost) => cost.name).join(', ')} — chỉ trừ lãi, không phải số thu khách.`;
+      shipNoteEl.textContent = `Phí ship khách trả mặc định lấy từ cấu hình «Phí ship thu khách». ${costNote}`;
     }
     show(depositBox, false);
     show(shipDateBox, false);

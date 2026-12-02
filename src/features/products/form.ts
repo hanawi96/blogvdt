@@ -30,6 +30,7 @@ const productFields = z.object({
   status: z.string(),
   sortOrder: z.string().regex(/^-?\d{1,4}$/, 'Thứ tự là số nguyên.'),
   stockQty: z.string().trim(),
+  soldBase: z.string().trim(),
   rating: z.string().trim(),
   seoTitle: z.string().trim().max(180, 'SEO title quá dài.'),
   metaDescription: z.string().trim().max(300, 'Mô tả SEO quá dài.'),
@@ -49,6 +50,7 @@ export function parseProductForm(form: FormData): { ok: true; input: ProductInpu
     status: formValue(form, 'status'),
     sortOrder: formValue(form, 'sortOrder') || '0',
     stockQty: formValue(form, 'stockQty'),
+    soldBase: formValue(form, 'soldBase'),
     rating: formValue(form, 'rating'),
     seoTitle: formValue(form, 'seoTitle'),
     metaDescription: formValue(form, 'metaDescription'),
@@ -63,6 +65,8 @@ export function parseProductForm(form: FormData): { ok: true; input: ProductInpu
   if (!comparePrice.ok) return { ok: false, errors: { comparePrice: comparePrice.error } };
   const stockQty = readStockQty(parsed.data.stockQty);
   if (!stockQty.ok) return { ok: false, errors: { stockQty: stockQty.error } };
+  const soldBase = readSoldBase(parsed.data.soldBase);
+  if (!soldBase.ok) return { ok: false, errors: { soldBase: soldBase.error } };
   const rating = readRating(parsed.data.rating);
   if (!rating.ok) return { ok: false, errors: { rating: rating.error } };
   const coverMediaId = optionalId(parsed.data.coverMediaId);
@@ -90,6 +94,7 @@ export function parseProductForm(form: FormData): { ok: true; input: ProductInpu
       status: parsed.data.status,
       sortOrder: Number(parsed.data.sortOrder),
       stockQty: stockQty.value,
+      soldBase: soldBase.value,
       rating: rating.value,
       seoTitle: parsed.data.seoTitle || null,
       metaDescription: parsed.data.metaDescription || null,
@@ -136,6 +141,12 @@ function readComparePrice(value: string, price: number): { ok: true; value: numb
 function readStockQty(value: string): { ok: true; value: number } | { ok: false; error: string } {
   const text = value.trim() || '0';
   if (!/^\d{1,7}$/.test(text)) return { ok: false, error: 'Tồn kho là số nguyên từ 0 trở lên.' };
+  return { ok: true, value: Number(text) };
+}
+
+function readSoldBase(value: string): { ok: true; value: number } | { ok: false; error: string } {
+  const text = value.trim() || '0';
+  if (!/^\d{1,7}$/.test(text)) return { ok: false, error: 'Lượt bán chỉnh tay là số nguyên từ 0 trở lên.' };
   return { ok: true, value: Number(text) };
 }
 

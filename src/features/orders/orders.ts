@@ -8,7 +8,7 @@ import { claimDiscount, quoteStaffDiscount, releaseDiscount, restoreDiscountQuer
 import { normalizeDiscountCode } from '../discounts/quote';
 import { resolveProvinceCode } from '../address/provinces';
 import { encodeCostLines, listOrderCosts, snapshotOrderCosts } from '../costs/order-costs';
-import { baseCustomerShippingFee, resolveCustomerShippingFee, shipGroupOf } from '../shipping/customer-fee';
+import { loadCustomerShippingFee, resolveCustomerShippingFee, shipGroupOf } from '../shipping/customer-fee';
 import { clearChatPhonePendingByPhone, refreshChatPhonePendingByPhone } from './chat-phone';
 import { upsertCustomer } from './customers';
 import {
@@ -363,7 +363,19 @@ function orderListWhere(filters: OrderListFilters) {
       ),
     );
   } else if (filters.status === 'shipped') {
-    conditions.push(or(eq(orders.fulfillStatus, 'shipped'), and(isNull(orders.fulfillStatus), eq(orders.status, 'shipped'))));
+    conditions.push(
+      eq(orders.refused, 0),
+      or(eq(orders.fulfillStatus, 'shipped'), and(isNull(orders.fulfillStatus), eq(orders.status, 'shipped'))),
+    );
+  } else if (filters.status === 'refused') {
+    conditions.push(eq(orders.refused, 1));
+  } else if (filters.status === 'ship_issue') {
+    conditions.push(
+      eq(orders.shipIssue, 1),
+      eq(orders.refused, 0),
+      notInArray(orders.status, ['completed', 'cancelled']),
+      or(eq(orders.fulfillStatus, 'shipped'), and(isNull(orders.fulfillStatus), eq(orders.status, 'shipped'))),
+    );
   } else if (filters.status === 'later') {
     // Chỉ đơn đặt trước còn chưa tới ngày gửi.
     conditions.push(
@@ -533,6 +545,8 @@ export async function listOrders(
         priority: orders.priority,
         compensation: orders.compensation,
         lukewarm: orders.lukewarm,
+        refused: orders.refused,
+        shipIssue: orders.shipIssue,
         shipOn: orders.shipOn,
         shippingFee: orders.shippingFee,
         shippingCost: orders.shippingCost,
@@ -541,6 +555,7 @@ export async function listOrders(
         status: orders.status,
         fulfillStatus: orders.fulfillStatus,
         shippedAt: orders.shippedAt,
+        invoiceExportedAt: orders.invoiceExportedAt,
         createdAt: orders.createdAt,
       })
       .from(orders)
@@ -590,7 +605,7 @@ export async function listOrders(
       : await db
           .select({ phone: orders.phone, value: count() })
           .from(orders)
-          .where(and(inArray(orders.phone, phones), ne(orders.status, 'cancelled'), eq(orders.compensation, 0)))
+          .where(and(inArray(orders.phone, phones), ne(orders.status, 'cancelled'), eq(orders.compensation, 0), eq(orders.refused, 0)))
           .groupBy(orders.phone);
   const ordersByPhone = new Map(phoneCountRows.map((row) => [row.phone, row.value]));
   return {
@@ -621,8 +636,8 @@ export async function pendingUnshippedSummary(db: AppDb): Promise<{ revenue: num
   });
   const rows = await db
     .select({
-      orderCount: sql<number>`coalesce(sum(case when ${orders.compensation} = 0 then 1 else 0 end), 0)`.mapWith(Number),
-      revenue: sql<number>`coalesce(sum(case when ${orders.compensation} = 0 then ${orders.totalPrice} else 0 end), 0)`.mapWith(Number),
+      orderCount: sql<number>`coalesce(sum(case when ${orders.compensation} = 0 and ${orders.refused} = 0 then 1 else 0 end), 0)`.mapWith(Number),
+      revenue: sql<number>`coalesce(sum(case when ${orders.compensation} = 0 and ${orders.refused} = 0 then ${orders.totalPrice} else 0 end), 0)`.mapWith(Number),
     })
     .from(orders)
     .where(pending);
@@ -630,6 +645,34 @@ export async function pendingUnshippedSummary(db: AppDb): Promise<{ revenue: num
     orderCount: rows[0]?.orderCount ?? 0,
     revenue: Number(rows[0]?.revenue ?? 0),
   };
+}
+
+/** Số đơn đang mở khớp bộ lọc «Sự cố giao». */
+export async function openShipIssueCount(db: AppDb): Promise<number> {
+  const where = orderListWhere({
+    query: '',
+    status: 'ship_issue',
+    source: '',
+    payment: '',
+    start: null,
+    end: null,
+  });
+  const rows = await db.select({ value: count() }).from(orders).where(where);
+  return rows[0]?.value ?? 0;
+}
+
+/** Số đơn đang mở khớp bộ lọc «Hời hợt». */
+export async function openLukewarmCount(db: AppDb): Promise<number> {
+  const where = orderListWhere({
+    query: '',
+    status: 'lukewarm',
+    source: '',
+    payment: '',
+    start: null,
+    end: null,
+  });
+  const rows = await db.select({ value: count() }).from(orders).where(where);
+  return rows[0]?.value ?? 0;
 }
 
 export async function getOrder(db: AppDb, id: number) {
@@ -661,6 +704,8 @@ export async function getOrder(db: AppDb, id: number) {
       priority: orders.priority,
       compensation: orders.compensation,
       lukewarm: orders.lukewarm,
+      refused: orders.refused,
+      shipIssue: orders.shipIssue,
       shipOn: orders.shipOn,
       shippingFee: orders.shippingFee,
       shippingCost: orders.shippingCost,
@@ -670,6 +715,7 @@ export async function getOrder(db: AppDb, id: number) {
       status: orders.status,
       fulfillStatus: orders.fulfillStatus,
       shippedAt: orders.shippedAt,
+      invoiceExportedAt: orders.invoiceExportedAt,
       createdAt: orders.createdAt,
       updatedAt: orders.updatedAt,
     })
@@ -778,19 +824,28 @@ export async function updateOrderStatus(
   if (!current) return { ok: false, error: 'Không tìm thấy đơn hàng.' };
   if (!isOrderStatus(current.status)) return { ok: false, error: 'Trạng thái hiện tại không hợp lệ.' };
   if (!canTransitionOrder(current.status, status)) return { ok: false, error: orderTransitionError(current.status, status) };
+  if (status === 'completed' && current.refused === 1) {
+    return { ok: false, error: 'Đơn khách không nhận không thể hoàn thành.' };
+  }
   if (current.status === status) return { ok: true, updatedAt: current.updatedAt };
   const shipPatch =
     status === 'shipped' && current.status !== 'shipped'
       ? { fulfillStatus: 'shipped' as const, shippedAt: current.shippedAt ?? now }
       : {};
+  // Hoàn thành / hủy → tắt hàng đợi sự cố giao.
+  const clearShipIssue =
+    (status === 'completed' || status === 'cancelled') && current.shipIssue === 1 ? { shipIssue: 0 as const } : {};
   const restore = status === 'cancelled' && current.discountCode && current.discountAmount > 0 && current.discountRestored === 0;
   if (restore && current.discountCode) {
     await commitWrites(db, [
       restoreDiscountQuery(db, current.discountCode, now),
-      db.update(orders).set({ status, discountRestored: 1, updatedAt: now, ...shipPatch }).where(eq(orders.id, id)),
+      db
+        .update(orders)
+        .set({ status, discountRestored: 1, updatedAt: now, ...shipPatch, ...clearShipIssue })
+        .where(eq(orders.id, id)),
     ]);
   } else {
-    await db.update(orders).set({ status, updatedAt: now, ...shipPatch }).where(eq(orders.id, id));
+    await db.update(orders).set({ status, updatedAt: now, ...shipPatch, ...clearShipIssue }).where(eq(orders.id, id));
   }
   // Hủy đơn / mở lại từ hủy → tính lại badge chat-phone theo SĐT.
   if (current.status === 'cancelled' || status === 'cancelled') {
@@ -920,12 +975,16 @@ export async function updateStaffOrderCustomer(
   return { ok: true };
 }
 
+export type OrderFulfillUpdateResult =
+  | { ok: true; invoiceWarning?: boolean }
+  | { ok: false; error: string };
+
 export async function updateOrderFulfillStatus(
   db: AppDb,
   id: number,
   fulfill: FulfillStatus,
   now = Date.now(),
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<OrderFulfillUpdateResult> {
   const current = await getOrder(db, id);
   if (!current) return { ok: false, error: 'Không tìm thấy đơn hàng.' };
   if (!canEditOrderProducts(current.status)) return { ok: false, error: 'Đơn đã kết thúc, không sửa được.' };
@@ -936,37 +995,123 @@ export async function updateOrderFulfillStatus(
     updatedAt: number;
     shipOn?: null;
     shippedAt?: number | null;
+    refused?: number;
+    lukewarm?: number;
+    shipIssue?: number;
   } = {
     fulfillStatus: fulfill,
     updatedAt: now,
+    // Đổi fulfill khác «không nhận» thì bỏ cờ refused (gửi lại / gửi lại bình thường).
+    refused: 0,
   };
   // Đồng bộ status xử lý tối thiểu để list/filter/detail không lệch với trạng thái giao.
   if (fulfill === 'shipped') {
     if (current.status !== 'shipped') patch.status = 'shipped';
     patch.shipOn = null;
     patch.shippedAt = current.shippedAt ?? now;
-  } else if (fulfill === 'unshipped' && current.status === 'shipped') {
+    patch.lukewarm = 0;
+    // Chọn lại «Đã gửi» → hết sự cố giao (tắt cờ).
+    patch.shipIssue = 0;
+  } else if (fulfill === 'unshipped' && (current.status === 'shipped' || current.refused === 1)) {
     patch.status = 'preparing';
     patch.shippedAt = null;
+    patch.shipIssue = 0;
   } else if (fulfill === 'reship') {
     patch.shippedAt = null;
+    patch.lukewarm = 0;
+    patch.shipIssue = 0;
   }
   await db.update(orders).set(patch).where(eq(orders.id, id));
   return { ok: true };
 }
 
-/** Chế độ hiện trên select dưới mã đơn (ưu tiên shipped/reship → hời hợt → gửi sau → chưa gửi). */
+/** Đánh dấu khách không nhận — chỉ khi đơn đã gửi; giữ shipped_at. */
+export async function updateOrderRefused(
+  db: AppDb,
+  id: number,
+  now = Date.now(),
+): Promise<OrderFulfillUpdateResult> {
+  const current = await getOrder(db, id);
+  if (!current) return { ok: false, error: 'Không tìm thấy đơn hàng.' };
+  if (!canEditOrderProducts(current.status)) return { ok: false, error: 'Đơn đã kết thúc, không sửa được.' };
+  const fulfill = fulfillStatusOf(current);
+  const wasShipped =
+    current.refused === 1 ||
+    fulfill === 'shipped' ||
+    current.shippedAt != null ||
+    current.status === 'shipped';
+  if (!wasShipped) return { ok: false, error: 'Chỉ đánh dấu không nhận với đơn đã gửi hàng.' };
+  if (current.refused === 1 && fulfill === 'shipped') {
+    return { ok: true, invoiceWarning: current.invoiceExportedAt != null };
+  }
+  await db
+    .update(orders)
+    .set({
+      refused: 1,
+      fulfillStatus: 'shipped',
+      status: current.status === 'shipped' ? current.status : 'shipped',
+      shipOn: null,
+      lukewarm: 0,
+      shipIssue: 0,
+      priority: 0,
+      shippedAt: current.shippedAt ?? now,
+      updatedAt: now,
+    })
+    .where(eq(orders.id, id));
+  return { ok: true, invoiceWarning: current.invoiceExportedAt != null };
+}
+
+/** Đánh dấu sự cố giao (ship báo về) — chỉ khi đơn đã gửi; chưa không nhận / chưa kết thúc. */
+export async function updateOrderShipIssue(
+  db: AppDb,
+  id: number,
+  on: boolean,
+  now = Date.now(),
+): Promise<OrderFulfillUpdateResult> {
+  const current = await getOrder(db, id);
+  if (!current) return { ok: false, error: 'Không tìm thấy đơn hàng.' };
+  if (!canEditOrderProducts(current.status)) return { ok: false, error: 'Đơn đã kết thúc, không sửa được.' };
+  if (current.refused === 1) return { ok: false, error: 'Đơn khách không nhận không đánh sự cố giao.' };
+  const fulfill = fulfillStatusOf(current);
+  const wasShipped = fulfill === 'shipped' || current.shippedAt != null || current.status === 'shipped';
+  if (on && !wasShipped) return { ok: false, error: 'Chỉ đánh sự cố giao với đơn đã gửi hàng.' };
+  const next = on ? 1 : 0;
+  if (current.shipIssue === next && (!on || fulfill === 'shipped')) return { ok: true };
+  await db
+    .update(orders)
+    .set({
+      shipIssue: next,
+      ...(on
+        ? {
+            fulfillStatus: 'shipped' as const,
+            status: current.status === 'shipped' ? current.status : ('shipped' as const),
+            shipOn: null,
+            lukewarm: 0,
+            shippedAt: current.shippedAt ?? now,
+          }
+        : {}),
+      updatedAt: now,
+    })
+    .where(eq(orders.id, id));
+  return { ok: true };
+}
+
+/** Chế độ hiện trên select dưới mã đơn (ưu tiên không nhận → sự cố → shipped/reship → hời hợt → gửi sau → chưa gửi). */
 export function orderQueueModeOf(
   order: {
     status: string;
     fulfillStatus: string | null;
     lukewarm: number;
+    refused?: number;
+    shipIssue?: number;
     shipOn: number | null;
   },
   now = Date.now(),
 ): OrderQueueMode | null {
   const fulfill = fulfillStatusOf(order);
   if (!fulfill) return null;
+  if (order.refused === 1) return 'refused';
+  if (order.shipIssue === 1 && fulfill === 'shipped') return 'ship_issue';
   if (fulfill === 'shipped') return 'shipped';
   if (fulfill === 'reship') return 'reship';
   if (order.lukewarm === 1) return 'lukewarm';
@@ -974,18 +1119,26 @@ export function orderQueueModeOf(
   return 'unshipped';
 }
 
-/** Đổi chế độ hàng đợi từ select list: fulfill + cờ hời hợt / gửi sau. */
+/** Đổi chế độ hàng đợi từ select list: fulfill + cờ không nhận / sự cố giao / hời hợt / gửi sau. */
 export async function updateOrderQueueMode(
   db: AppDb,
   id: number,
   mode: OrderQueueMode,
   opts?: { shipOnYmd?: string; now?: number },
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<OrderFulfillUpdateResult> {
   const now = opts?.now ?? Date.now();
   if (!isOrderQueueMode(mode)) return { ok: false, error: 'Trạng thái giao không hợp lệ.' };
   const current = await getOrder(db, id);
   if (!current) return { ok: false, error: 'Không tìm thấy đơn hàng.' };
   if (!canEditOrderProducts(current.status)) return { ok: false, error: 'Đơn đã kết thúc, không sửa được.' };
+
+  if (mode === 'refused') {
+    return updateOrderRefused(db, id, now);
+  }
+
+  if (mode === 'ship_issue') {
+    return updateOrderShipIssue(db, id, true, now);
+  }
 
   if (mode === 'shipped' || mode === 'reship') {
     const result = await updateOrderFulfillStatus(db, id, mode, now);
@@ -993,7 +1146,7 @@ export async function updateOrderQueueMode(
     if (current.lukewarm === 1) {
       await db.update(orders).set({ lukewarm: 0, updatedAt: now }).where(eq(orders.id, id));
     }
-    return { ok: true };
+    return result;
   }
 
   if (mode === 'unshipped') {
@@ -1001,9 +1154,9 @@ export async function updateOrderQueueMode(
     if (!result.ok) return result;
     await db
       .update(orders)
-      .set({ lukewarm: 0, shipOn: null, updatedAt: now })
+      .set({ lukewarm: 0, shipIssue: 0, shipOn: null, updatedAt: now })
       .where(eq(orders.id, id));
-    return { ok: true };
+    return result;
   }
 
   if (mode === 'lukewarm') {
@@ -1013,7 +1166,7 @@ export async function updateOrderQueueMode(
       .update(orders)
       .set({ lukewarm: 1, priority: 0, updatedAt: now })
       .where(eq(orders.id, id));
-    return { ok: true };
+    return result;
   }
 
   // later — bắt buộc chọn ngày (modal list).
@@ -1027,7 +1180,7 @@ export async function updateOrderQueueMode(
     .update(orders)
     .set({ shipOn, lukewarm: 0, priority: 0, updatedAt: now })
     .where(eq(orders.id, id));
-  return { ok: true };
+  return result;
 }
 
 // Bật ưu tiên thì bỏ gửi sau và hời hợt (không dùng cùng lúc).
@@ -1083,8 +1236,7 @@ async function resolvePublicShippingFee(
   db: AppDb,
   lines: ReadonlyArray<{ productId: number; lineTotal: number }>,
 ): Promise<{ free: boolean; fee: number }> {
-  const costs = await listOrderCosts(db);
-  const baseFee = baseCustomerShippingFee(costs);
+  const baseFee = await loadCustomerShippingFee(db);
   const ids = [...new Set(lines.map((line) => line.productId).filter((id) => Number.isInteger(id) && id > 0))];
   const rows =
     ids.length === 0

@@ -25,6 +25,7 @@ interface Values {
   status: string;
   sortOrder: string;
   stockQty: string;
+  soldBase: string;
   rating: string;
   seoTitle: string;
   metaDescription: string;
@@ -73,7 +74,7 @@ const selectedCategoryIds = new Set(values.categoryIds);
       {errors.comparePrice && <span class="error-text">{errors.comparePrice}</span>}
     </label>
   </div>
-  <div class="product-price-row mt-4">
+  <div class="product-meta-row mt-4">
     <label class="block min-w-0">
       <span class="mb-1 block font-semibold">Tồn kho</span>
       <input class="field" name="stockQty" inputmode="numeric" maxlength="7" value={values.stockQty} placeholder="0" />
@@ -84,7 +85,15 @@ const selectedCategoryIds = new Set(values.categoryIds);
       <input class="field" name="rating" type="number" inputmode="decimal" min="0" max="5" step="0.1" value={values.rating} placeholder="Ví dụ: 4.5" data-product-rating />
       {errors.rating && <span class="error-text">{errors.rating}</span>}
     </label>
+    <label class="block min-w-0">
+      <span class="mb-1 block font-semibold">Lượt bán chỉnh tay</span>
+      <input class="field" name="soldBase" inputmode="numeric" maxlength="7" value={values.soldBase} placeholder="0" />
+      {errors.soldBase && <span class="error-text">{errors.soldBase}</span>}
+    </label>
   </div>
+  <p class="seo-hint mt-1">
+    Cộng thêm vào số đã bán từ đơn thật. Hiển thị công khai = số này + đơn hợp lệ (không hủy / gửi bù / không nhận).
+  </p>
   <ProductPhotos client:load {csrf} cover={photos.cover} album={photos.album} error={errors.coverMediaId ?? errors.album ?? ''} />
   <div class="mt-4">
     <span class="mb-1 block font-semibold">Danh mục</span>

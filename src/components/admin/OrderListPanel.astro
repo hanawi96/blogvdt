@@ -4,7 +4,6 @@ import { CUSTOMER_TIER_LABELS, customerTierOf } from '../../features/orders/cust
 import { normalizePhone } from '../../features/orders/order';
 import { collectionLabel, remainingAfterDeposit, shipLaterPill, sourceLabel } from '../../features/orders/staff';
 import {
-  ORDER_QUEUE_MODES,
   ORDER_QUEUE_MODE_LABELS,
   fulfillStatusOf,
   orderShippedAgoLabel,
@@ -281,8 +280,10 @@ const canToggleSort = status !== 'shipped';
             class="order-row"
             data-priority={order.priority === 1 ? '1' : undefined}
             data-lukewarm={order.lukewarm === 1 ? '1' : undefined}
+            data-refused={order.refused === 1 ? '1' : undefined}
+            data-ship-issue={order.shipIssue === 1 && order.refused !== 1 ? '1' : undefined}
             data-the-ten={isTheTen ? '1' : undefined}
-            data-shipped={fulfill === 'shipped' ? '1' : undefined}
+            data-shipped={fulfill === 'shipped' && order.refused !== 1 ? '1' : undefined}
           >
             <td class="product-check order-check-col order-col-check" data-label="Chọn">
               <div class="order-check-cell">
@@ -307,27 +308,23 @@ const canToggleSort = status !== 'shipped';
                   </button>
                 </div>
                 {queueMode ? (
-                  <form method="post" data-busy class="order-fulfill-form">
-                    <input type="hidden" name="csrf" value={csrfToken} />
-                    <input type="hidden" name="intent" value="queue" />
-                    <input type="hidden" name="id" value={order.id} />
-                    <label class="sr-only" for={`order-fulfill-${order.id}`}>Trạng thái giao {order.code}</label>
-                    <select
-                      id={`order-fulfill-${order.id}`}
-                      class="order-status-select"
-                      name="queue"
-                      data-fulfill={queueMode}
-                      data-fulfill-select
-                    >
-                      {ORDER_QUEUE_MODES.map((item) => (
-                        <option value={item} selected={queueMode === item}>
-                          {item === 'shipped' && queueMode === 'shipped'
-                            ? orderShippedAgoLabel(order.shippedAt, listNow)
-                            : ORDER_QUEUE_MODE_LABELS[item]}
-                        </option>
-                      ))}
-                    </select>
-                  </form>
+                  <button
+                    id={`order-fulfill-${order.id}`}
+                    class="order-status-select"
+                    type="button"
+                    data-fulfill={queueMode}
+                    data-fulfill-open
+                    data-order-id={order.id}
+                    data-order-code={order.code}
+                    aria-haspopup="dialog"
+                    aria-controls="order-queue-dialog"
+                    aria-label={`Đổi trạng thái giao đơn ${order.code}`}
+                    title="Đổi trạng thái giao"
+                  >
+                    {queueMode === 'shipped'
+                      ? orderShippedAgoLabel(order.shippedAt, listNow)
+                      : ORDER_QUEUE_MODE_LABELS[queueMode]}
+                  </button>
                 ) : (
                   <span class="order-badge" data-status={order.status}>
                     {orderStatusLabel(order.status)}
@@ -443,21 +440,27 @@ const canToggleSort = status !== 'shipped';
             </td>
             <td class="order-col-profit" data-label="Lãi ròng">
               <div class="order-profit-cell">
-                {profit === null ? (
+                {order.compensation === 1 ? (
+                  <span class="order-profit-ellipsis" title="Gửi bù — không tính lãi" aria-label="Gửi bù">
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" width="22" height="22" aria-hidden="true">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M6.75 12a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0ZM12.75 12a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0ZM18.75 12a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Z" />
+                    </svg>
+                  </span>
+                ) : profit === null ? (
                   <span class="text-muted">—</span>
                 ) : (
-                  <>
-                    <span class="order-profit" data-sign={profit < 0 ? 'loss' : 'gain'}>{formatVnd(profit)}</span>
-                    <button
-                      class="order-profit-detail"
-                      type="button"
-                      data-profit-detail={String(order.id)}
-                      aria-haspopup="dialog"
-                      aria-controls="order-profit-dialog"
-                    >
-                      Xem chi tiết
-                    </button>
-                  </>
+                  <span class="order-profit" data-sign={profit < 0 ? 'loss' : 'gain'}>{formatVnd(profit)}</span>
+                )}
+                {(order.compensation === 1 || profit !== null) && (
+                  <button
+                    class="order-profit-detail"
+                    type="button"
+                    data-profit-detail={String(order.id)}
+                    aria-haspopup="dialog"
+                    aria-controls="order-profit-dialog"
+                  >
+                    Xem chi tiết
+                  </button>
                 )}
               </div>
             </td>

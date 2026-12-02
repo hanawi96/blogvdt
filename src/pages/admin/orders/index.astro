@@ -6,7 +6,7 @@ import { mutationError } from '../../../features/auth/session';
 import { orderCreatedRange } from '../../../features/orders/order';
 import OrderListPanel from '../../../components/admin/OrderListPanel.astro';
 import OrderPeriodSummary from '../../../components/admin/OrderPeriodSummary.astro';
-import { deleteOrder, listOrderDayBuckets, listOrders, listTheTenTagNotes, ORDER_TAG_THE_TEN, orderAdminQuery, orderListPayment, orderListSort, orderListSource, orderListStatus, orderListTag, orderPanelQuery, pendingUnshippedSummary, updateOrderLukewarm, updateOrderPriority, updateOrderQueueMode, type OrderDayBucket, type OrderTagNote } from '../../../features/orders/orders';
+import { deleteOrder, listOrderDayBuckets, listOrders, listTheTenTagNotes, openLukewarmCount, openShipIssueCount, ORDER_TAG_THE_TEN, orderAdminQuery, orderListPayment, orderListSort, orderListSource, orderListStatus, orderListTag, orderPanelQuery, pendingUnshippedSummary, updateOrderLukewarm, updateOrderPriority, updateOrderQueueMode, type OrderDayBucket, type OrderTagNote } from '../../../features/orders/orders';
 import { ORDER_PAYMENT_FILTERS } from '../../../features/orders/payment';
 import {
   loadOrderPeriodStats,
@@ -14,7 +14,12 @@ import {
   type PosTodayStats,
 } from '../../../features/orders/pos-today-stats';
 import { ORDER_SOURCES } from '../../../features/orders/staff';
-import { isOrderQueueMode, ORDER_LIST_FILTERS } from '../../../features/orders/status';
+import {
+  isOrderQueueMode,
+  ORDER_LIST_FILTERS,
+  ORDER_QUEUE_MODE_LABELS,
+  ORDER_QUEUE_MODES,
+} from '../../../features/orders/status';
 import { createDb } from '../../../lib/db/client';
 import { getDbBinding } from '../../../lib/cloudflare/env';
 import { formatOrderDateFilterLabel, vnLastNDaysRange, vnMonthRange, vnTodayParts, vnTodayRange, vnYesterdayRange } from '../../../lib/datetime';
@@ -129,7 +134,13 @@ if (Astro.request.method === 'POST') {
           tag,
           sort,
           page: Number.isInteger(page) ? page : 1,
-          notice: result.ok ? 'status' : result.error === 'Chọn ngày dự kiến gửi.' ? 'ship-later-date' : 'status-error',
+          notice: result.ok
+            ? result.invoiceWarning
+              ? 'refused-invoice'
+              : 'status'
+            : result.error === 'Chọn ngày dự kiến gửi.'
+              ? 'ship-later-date'
+              : 'status-error',
         }),
         303,
       );
@@ -165,6 +176,8 @@ let result: Awaited<ReturnType<typeof listOrders>> | null = null;
 let dayBuckets: OrderDayBucket[] = [];
 let theTenTags: OrderTagNote[] = [];
 let pendingSummary = { revenue: 0, orderCount: 0 };
+let shipIssueOpenCount = 0;
+let lukewarmOpenCount = 0;
 let periodSummary: PosTodayStats = {
   orders: 0,
   revenue: 0,
@@ -179,14 +192,25 @@ const summaryUsesDateFilter = summaryResolved.ok && summaryResolved.usesDateFilt
 const summaryPeriodLabel = summaryUsesDateFilter ? dateFilterLabel : 'hôm nay';
 try {
   if (summaryResolved.ok) {
-    const [pending, period] = await Promise.all([
+    const [pending, period, shipIssues, lukewarm] = await Promise.all([
       pendingUnshippedSummary(db),
       loadOrderPeriodStats(db, summaryResolved.window),
+      openShipIssueCount(db),
+      openLukewarmCount(db),
     ]);
     pendingSummary = pending;
     periodSummary = period;
+    shipIssueOpenCount = shipIssues;
+    lukewarmOpenCount = lukewarm;
   } else {
-    pendingSummary = await pendingUnshippedSummary(db);
+    const [pending, shipIssues, lukewarm] = await Promise.all([
+      pendingUnshippedSummary(db),
+      openShipIssueCount(db),
+      openLukewarmCount(db),
+    ]);
+    pendingSummary = pending;
+    shipIssueOpenCount = shipIssues;
+    lukewarmOpenCount = lukewarm;
   }
 } catch (error) {
   console.error(JSON.stringify({ event: 'order_list_summary_failed', name: error instanceof Error ? error.name : 'unknown' }));
@@ -239,10 +263,36 @@ const nextPanelHref =
     : '';
 const shippedPanelHref =
   status === 'shipped' ? '' : orderPanelQuery({ ...listFilters, status: 'shipped', page: 1 });
+const shipIssueFilterHref = orderAdminQuery({ status: 'ship_issue', page: 1 });
+const lukewarmFilterHref = orderAdminQuery({ status: 'lukewarm', page: 1 });
 ---
 
 <AdminLayout title="Quản lý đơn hàng">
   <div slot="action" class="order-page-actions">
+    <div class="order-queue-chips">
+      <a
+        class="order-queue-chip"
+        data-tone="ship-issue"
+        href={shipIssueFilterHref}
+        data-active={status === 'ship_issue' ? 'true' : undefined}
+        title="Lọc đơn sự cố giao (ship báo về)"
+        aria-current={status === 'ship_issue' ? 'page' : undefined}
+      >
+        <span class="order-queue-chip-label">Sự cố giao</span>
+        <span class="order-queue-chip-count">{shipIssueOpenCount}</span>
+      </a>
+      <a
+        class="order-queue-chip"
+        data-tone="lukewarm"
+        href={lukewarmFilterHref}
+        data-active={status === 'lukewarm' ? 'true' : undefined}
+        title="Lọc đơn hời hợt"
+        aria-current={status === 'lukewarm' ? 'page' : undefined}
+      >
+        <span class="order-queue-chip-label">Hời hợt</span>
+        <span class="order-queue-chip-count">{lukewarmOpenCount}</span>
+      </a>
+    </div>
     <div class="order-pending-revenue" title="Khớp bộ lọc «Chưa gửi hàng»: chưa gửi, gửi sau đã đến hạn, chờ gửi lại">
       <span class="order-pending-revenue-icon" aria-hidden="true">đ</span>
       <span class="order-pending-revenue-label">Doanh thu chưa gửi:</span>
@@ -284,6 +334,11 @@ const shippedPanelHref =
   {notice === 'lukewarm-error' && <p class="error-text mb-4" role="alert" data-admin-flash>Không đổi được hời hợt. Đơn có thể đã kết thúc.</p>}
   {notice === 'status-error' && <p class="error-text mb-4" role="alert" data-admin-flash>Không đổi được trạng thái. Kiểm tra bước chuyển hợp lệ.</p>}
   {notice === 'ship-later-date' && <p class="error-text mb-4" role="alert" data-admin-flash>Chọn ngày dự kiến gửi khi chuyển sang «Gửi sau».</p>}
+  {notice === 'refused-invoice' && (
+    <p class="error-text mb-4" role="alert" data-admin-flash>
+      Đã đánh dấu khách không nhận. Đơn này đã xuất HĐĐT — hãy xử lý điều chỉnh hóa đơn ngoài hệ thống nếu cần.
+    </p>
+  )}
 
   <OrderPeriodSummary
     stats={periodSummary}
@@ -326,8 +381,12 @@ const shippedPanelHref =
               aria-expanded={advancedFiltersActive ? 'true' : 'false'}
               aria-controls="order-filters-panel"
               data-active={advancedFiltersActive ? 'true' : undefined}
+              aria-label="Bộ lọc"
+              title="Bộ lọc"
             >
-              Bộ lọc
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" width="20" height="20" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 1 1-3 0m3 0a1.5 1.5 0 1 0-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-9.75 0h9.75" />
+              </svg>
               <span class="order-filters-dot" aria-hidden="true"></span>
             </button>
             <button
@@ -483,6 +542,40 @@ const shippedPanelHref =
     ) : null
   }
   <dialog
+    id="order-queue-dialog"
+    class="order-queue-dialog"
+    aria-labelledby="order-queue-dialog-title"
+    data-order-queue-dialog
+  >
+    <form class="order-queue-dialog-card" method="post" data-busy data-order-queue-form>
+      <input type="hidden" name="csrf" value={session.csrfToken} />
+      <input type="hidden" name="intent" value="queue" />
+      <input type="hidden" name="id" value="" data-order-queue-id />
+      {/* Hidden: data-busy disable nút submit trước khi POST nên không dùng name trên button. */}
+      <input type="hidden" name="queue" value="" data-order-queue-value />
+      <header class="order-queue-dialog-head">
+        <div>
+          <h2 id="order-queue-dialog-title">Trạng thái giao</h2>
+          <p class="order-queue-dialog-code" data-order-queue-code></p>
+        </div>
+        <button class="order-queue-dialog-close" type="button" data-order-queue-close aria-label="Đóng">×</button>
+      </header>
+      <div class="order-queue-dialog-grid" role="group" aria-label="Chọn trạng thái giao">
+        {ORDER_QUEUE_MODES.map((item) => (
+          <button
+            class="order-queue-option"
+            type="button"
+            data-fulfill={item}
+            data-order-queue-option={item}
+            data-order-queue-later={item === 'later' ? '' : undefined}
+          >
+            {ORDER_QUEUE_MODE_LABELS[item]}
+          </button>
+        ))}
+      </div>
+    </form>
+  </dialog>
+  <dialog
     id="order-ship-later-dialog"
     class="order-ship-later-dialog"
     aria-labelledby="order-ship-later-dialog-title"
@@ -589,6 +682,36 @@ const shippedPanelHref =
   /** Gom chip thẻ tên: bấm lần lượt → clipboard nhiều dòng. Khóa theo đơn + nội dung (1 đơn nhiều thẻ). */
   const tagNoteBatch: { key: string; text: string }[] = [];
   const tagNoteBatchKeys = new Set<string>();
+  const TAG_NOTE_COPIED_KEY = 'admin-orders-the-ten-copied';
+  const TAG_NOTE_COPIED_MAX = 500;
+  function readTagNoteCopied(): string[] {
+    try {
+      const raw = localStorage.getItem(TAG_NOTE_COPIED_KEY);
+      if (!raw) return [];
+      const parsed: unknown = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter((value): value is string => typeof value === 'string' && value !== '')
+        .slice(-TAG_NOTE_COPIED_MAX);
+    } catch {
+      return [];
+    }
+  }
+  /** Đã copy bền (localStorage) — tô xanh qua reload; tách khỏi batch clipboard phiên hiện tại. */
+  const tagNoteCopiedKeys = new Set<string>(readTagNoteCopied());
+  function rememberTagNoteCopied(key: string) {
+    if (!key) return;
+    const next = [...tagNoteCopiedKeys].filter((item) => item !== key);
+    next.push(key);
+    const trimmed = next.slice(-TAG_NOTE_COPIED_MAX);
+    tagNoteCopiedKeys.clear();
+    for (const item of trimmed) tagNoteCopiedKeys.add(item);
+    try {
+      localStorage.setItem(TAG_NOTE_COPIED_KEY, JSON.stringify(trimmed));
+    } catch {
+      /* quota / private mode — vẫn giữ Set trong phiên */
+    }
+  }
   function tagNoteChipKey(chip: HTMLElement): string {
     const orderId = (chip.dataset.orderId ?? '').trim();
     const text = (chip.dataset.text ?? '').trim();
@@ -600,9 +723,14 @@ const shippedPanelHref =
     for (const chip of board.querySelectorAll('[data-tag-note-copy]')) {
       if (!(chip instanceof HTMLElement)) continue;
       const key = tagNoteChipKey(chip);
-      if (key && tagNoteBatchKeys.has(key)) {
+      const inBatch = Boolean(key && tagNoteBatchKeys.has(key));
+      const persisted = Boolean(key && tagNoteCopiedKeys.has(key));
+      if (chip instanceof HTMLButtonElement) chip.disabled = persisted;
+      if (inBatch || persisted) {
         chip.dataset.copied = '1';
-        chip.title = `Đã gom (${tagNoteBatch.length}) — bấm chip khác để thêm`;
+        chip.title = persisted
+          ? 'Đã copy'
+          : `Đã gom (${tagNoteBatch.length}) — bấm chip khác để thêm`;
       } else {
         delete chip.dataset.copied;
         chip.title = chip.dataset.text
@@ -616,6 +744,8 @@ const shippedPanelHref =
     tagNoteBatchKeys.clear();
     syncTagNoteBatchUi();
   }
+  // Hydrate xanh từ localStorage trên lần load đầu (soft-nav gọi lại sync sau replace).
+  syncTagNoteBatchUi();
 
   function pageUrl(params: URLSearchParams): string {
     const text = params.toString();
@@ -901,22 +1031,23 @@ const shippedPanelHref =
       go();
     });
 
-    // Chip thẻ tên: bấm lần lượt → gom nhiều lưu ý (mỗi chip một dòng) vào clipboard.
+    // Chip thẻ tên: bấm lần lượt → gom nhiều lưu ý (mỗi chip một dòng) vào clipboard + nhớ đã copy.
     board?.addEventListener('click', (event) => {
       const el = event.target instanceof Element ? event.target : null;
       const one = el?.closest('[data-tag-note-copy]');
       if (!(one instanceof HTMLElement)) return;
       const text = (one.dataset.text ?? '').trim();
       const key = tagNoteChipKey(one);
-      if (!text || !key) return;
+      if (!text || !key || tagNoteCopiedKeys.has(key)) return;
+      if (one instanceof HTMLButtonElement && one.disabled) return;
+      rememberTagNoteCopied(key);
       if (!tagNoteBatchKeys.has(key)) {
         tagNoteBatchKeys.add(key);
         tagNoteBatch.push({ key, text });
       }
+      syncTagNoteBatchUi();
       const payload = tagNoteBatch.map((item) => item.text).join('\n');
-      void navigator.clipboard?.writeText(payload).then(() => {
-        syncTagNoteBatchUi();
-      });
+      void navigator.clipboard?.writeText(payload);
     });
 
     const statusSelect = form.querySelector('select[name="status"]');
@@ -1516,11 +1647,71 @@ const shippedPanelHref =
       applyPageChecks();
     };
 
+    const queueDialog = document.querySelector('[data-order-queue-dialog]');
+    const queueForm = document.querySelector('[data-order-queue-form]');
+    const queueIdInput = document.querySelector('[data-order-queue-id]');
+    const queueValueInput = document.querySelector('[data-order-queue-value]');
+    const queueCodeEl = document.querySelector('[data-order-queue-code]');
     const shipLaterDialog = document.querySelector('[data-order-ship-later-dialog]');
     const shipLaterForm = document.querySelector('[data-order-ship-later-form]');
     const shipLaterIdInput = document.querySelector('[data-order-ship-later-id]');
     const shipLaterDateInput = document.querySelector('[data-order-ship-later-date]');
     const shipLaterError = document.querySelector('[data-order-ship-later-error]');
+
+    function closeQueueModal() {
+      if (queueDialog instanceof HTMLDialogElement && queueDialog.open) queueDialog.close();
+    }
+
+    function openQueueModal(orderId: string, code: string, current: string) {
+      if (!(queueDialog instanceof HTMLDialogElement)) return;
+      if (queueIdInput instanceof HTMLInputElement) queueIdInput.value = orderId;
+      if (queueValueInput instanceof HTMLInputElement) queueValueInput.value = '';
+      if (queueCodeEl instanceof HTMLElement) queueCodeEl.textContent = code;
+      // Sự cố giao chỉ khi đơn đã gửi (hoặc đang ở hàng đợi sự cố).
+      const canShipIssue = current === 'shipped' || current === 'ship_issue';
+      for (const btn of queueDialog.querySelectorAll<HTMLButtonElement>('[data-order-queue-option]')) {
+        const value = btn.dataset.orderQueueOption ?? '';
+        const on = value === current;
+        const blocked = value === 'ship_issue' && !canShipIssue;
+        btn.toggleAttribute('disabled', on || blocked);
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        btn.classList.toggle('is-current', on);
+        btn.title = blocked ? 'Chỉ dùng khi đơn đã gửi hàng' : '';
+      }
+      queueDialog.showModal();
+    }
+
+    if (queueDialog instanceof HTMLDialogElement) {
+      for (const close of queueDialog.querySelectorAll('[data-order-queue-close]')) {
+        close.addEventListener('click', () => closeQueueModal());
+      }
+      queueDialog.addEventListener('click', (event) => {
+        if (event.target !== queueDialog) return;
+        const box = queueDialog.getBoundingClientRect();
+        const inside =
+          event.clientX >= box.left &&
+          event.clientX <= box.right &&
+          event.clientY >= box.top &&
+          event.clientY <= box.bottom;
+        if (!inside) closeQueueModal();
+      });
+      queueDialog.addEventListener('click', (event) => {
+        const option = event.target instanceof Element ? event.target.closest('[data-order-queue-option]') : null;
+        if (!(option instanceof HTMLButtonElement) || option.disabled) return;
+        const value = option.dataset.orderQueueOption ?? '';
+        if (!value) return;
+        if (option.hasAttribute('data-order-queue-later')) {
+          const orderId = queueIdInput instanceof HTMLInputElement ? queueIdInput.value : '';
+          closeQueueModal();
+          if (orderId) openShipLaterModal(orderId);
+          return;
+        }
+        if (!(queueValueInput instanceof HTMLInputElement) || !(queueForm instanceof HTMLFormElement)) return;
+        queueValueInput.value = value;
+        if (typeof queueForm.requestSubmit === 'function') queueForm.requestSubmit();
+        else queueForm.submit();
+      });
+    }
 
     function shipLaterYmdAfter(days: number): string {
       const parts = new Intl.DateTimeFormat('en-CA', {
@@ -1595,21 +1786,6 @@ const shippedPanelHref =
 
     root.addEventListener('change', (event) => {
       const target = event.target;
-      if (target instanceof HTMLSelectElement && target.hasAttribute('data-fulfill-select')) {
-        const rowForm = target.closest('form');
-        if (!(rowForm instanceof HTMLFormElement)) return;
-        if (target.value === target.dataset.fulfill) return;
-        if (target.value === 'later') {
-          const previous = target.dataset.fulfill ?? 'unshipped';
-          target.value = previous;
-          const idInput = rowForm.querySelector('input[name="id"]');
-          const orderId = idInput instanceof HTMLInputElement ? idInput.value : '';
-          if (orderId) openShipLaterModal(orderId);
-          return;
-        }
-        rowForm.requestSubmit();
-        return;
-      }
       if (!(target instanceof HTMLInputElement)) return;
       if (target.hasAttribute('data-bulk-all')) return pickPage(target.checked);
       if (target.name === 'ids') {
@@ -1620,6 +1796,15 @@ const shippedPanelHref =
     });
 
     root.addEventListener('click', (event) => {
+      const openQueue = event.target instanceof Element ? event.target.closest('[data-fulfill-open]') : null;
+      if (openQueue instanceof HTMLButtonElement) {
+        event.preventDefault();
+        const orderId = openQueue.dataset.orderId ?? '';
+        const code = openQueue.dataset.orderCode ?? '';
+        const current = openQueue.dataset.fulfill ?? 'unshipped';
+        if (orderId) openQueueModal(orderId, code, current);
+        return;
+      }
       const pagerLink = event.target instanceof Element ? event.target.closest('.admin-pager a.admin-pager-btn') : null;
       if (pagerLink instanceof HTMLAnchorElement) {
         event.preventDefault();

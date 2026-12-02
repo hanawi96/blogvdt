@@ -69,7 +69,13 @@ const shippedCondition = or(
 );
 
 function baseShippedOpen() {
-  return and(shippedCondition, ne(orders.status, 'cancelled'), eq(orders.compensation, 0), isNotNull(orders.shippedAt));
+  return and(
+    shippedCondition,
+    ne(orders.status, 'cancelled'),
+    eq(orders.compensation, 0),
+    eq(orders.refused, 0),
+    isNotNull(orders.shippedAt),
+  );
 }
 
 export type InvoiceListItem = {
@@ -307,7 +313,7 @@ export async function filterDoneInvoiceIds(db: AppDb, ids: number[]): Promise<nu
   const rows = await db
     .select({ id: orders.id })
     .from(orders)
-    .where(and(inArray(orders.id, unique), isNotNull(orders.invoiceExportedAt), eq(orders.compensation, 0)));
+    .where(and(inArray(orders.id, unique), isNotNull(orders.invoiceExportedAt), eq(orders.compensation, 0), eq(orders.refused, 0)));
   const allowed = new Set(rows.map((row) => row.id));
   return unique.filter((id) => allowed.has(id));
 }

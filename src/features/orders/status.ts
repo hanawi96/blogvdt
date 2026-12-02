@@ -57,14 +57,16 @@ export const FULFILL_STATUS_LABELS: Record<FulfillStatus, string> = {
   reship: 'Chờ gửi lại',
 };
 
-/** Chế độ hàng đợi trên select dưới mã đơn (gồm gửi sau / hời hợt). */
-export const ORDER_QUEUE_MODES = ['unshipped', 'shipped', 'reship', 'later', 'lukewarm'] as const;
+/** Chế độ hàng đợi trên select dưới mã đơn (gồm gửi sau / hời hợt / sự cố giao / khách không nhận). */
+export const ORDER_QUEUE_MODES = ['unshipped', 'shipped', 'ship_issue', 'reship', 'refused', 'later', 'lukewarm'] as const;
 export type OrderQueueMode = (typeof ORDER_QUEUE_MODES)[number];
 
 export const ORDER_QUEUE_MODE_LABELS: Record<OrderQueueMode, string> = {
   unshipped: 'Chưa gửi hàng',
   shipped: 'Đã gửi hàng',
+  ship_issue: 'Sự cố giao',
   reship: 'Chờ gửi lại',
+  refused: 'Khách không nhận',
   later: 'Gửi sau',
   lukewarm: 'Hời hợt',
 };
@@ -80,6 +82,8 @@ export const ORDER_LIST_FILTERS = [
   { value: 'later', label: 'Gửi sau' },
   { value: 'lukewarm', label: 'Hời hợt' },
   { value: 'reship', label: 'Chờ gửi lại' },
+  { value: 'ship_issue', label: 'Sự cố giao' },
+  { value: 'refused', label: 'Khách không nhận' },
 ] as const;
 export type OrderListFilter = '' | (typeof ORDER_LIST_FILTERS)[number]['value'];
 

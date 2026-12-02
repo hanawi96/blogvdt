@@ -5,7 +5,6 @@ import OrderDialog from '../../components/public/OrderDialog.astro';
 import Pagination from '../../components/public/Pagination.astro';
 import PostCard from '../../components/public/PostCard.astro';
 import { listPublicAddons, type PublicAddon } from '../../features/products/addons';
-import { listOrderCosts } from '../../features/costs/order-costs';
 import { listPublicComboPricing, type PublicComboPricing } from '../../features/home-collections/collections';
 import { applyCoverMeasure } from '../../features/media/media';
 import {
@@ -17,7 +16,7 @@ import {
 } from '../../features/search/query';
 import { searchByKind, searchOverview } from '../../features/search/search';
 import { getPublicSite } from '../../features/settings/settings';
-import { baseCustomerShippingFee } from '../../features/shipping/customer-fee';
+import { loadCustomerShippingFee } from '../../features/shipping/customer-fee';
 import PublicLayout from '../../layouts/PublicLayout.astro';
 import { createDb } from '../../lib/db/client';
 import { getDbBinding, getSiteOrigin, optionalMediaBucket } from '../../lib/cloudflare/env';
@@ -90,7 +89,7 @@ async function loadSearch() {
     if (!site) return emptyState;
     if (!ready) return { ...emptyState, site };
     const bucket = optionalMediaBucket();
-    const shipFee = () => listOrderCosts(db).then((costs) => baseCustomerShippingFee(costs));
+    const shipFee = () => loadCustomerShippingFee(db);
     if (kind) {
       const [found, addons, comboPricing, shipBaseFee] = await Promise.all([
         searchByKind(db, q, kind, page),

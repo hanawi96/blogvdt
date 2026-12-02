@@ -140,6 +140,24 @@ describe('đổi địa chỉ 3 cấp sang 2 cấp', () => {
     }
   });
 
+  it('p6 quận6 tphcm (phường 6 cũ đã nhập Bình Tây) nhận đúng', () => {
+    const target = wardNamed('Thành phố Hồ Chí Minh', 'Phường Bình Tây');
+    expect(target).toBeTruthy();
+    for (const raw of [
+      '78t lễ Quang sung p6 quận6 tphcm',
+      '78 Lê Quang Sung p6 quận 6 tphcm',
+      '78 Lê Quang Sung phường 6, quận 6, TPHCM',
+    ]) {
+      const result = searchLegacyAddress(rows, mapping, raw);
+      expect(result.items, raw).toHaveLength(1);
+      expect(result.items[0], raw).toMatchObject({
+        provinceCode: target?.provinceCode,
+        wardCode: target?.wardCode,
+        newText: 'Phường Bình Tây · Thành phố Hồ Chí Minh',
+      });
+    }
+  });
+
   it('chỉ p5 không có quận thì không tự gắn HCM', () => {
     const result = searchLegacyAddress(rows, mapping, '12 Lê Lợi p5');
     expect(result.items.every((item) => !/chánh hưng/i.test(item.newText))).toBe(true);
@@ -470,6 +488,23 @@ describe('đổi địa chỉ 3 cấp sang 2 cấp', () => {
     // «long» đơn lẻ quá ngắn để soft-match thành tên xã dài.
     const onlyLong = searchLegacyAddress(rows, mapping, 'long');
     expect(onlyLong.items.every((item) => !/pơng drang/i.test(item.newText))).toBe(true);
+  });
+
+  it('Xã Đông Hợp + Thái Bình (thiếu huyện) → Xã Đông Hưng Hưng Yên', () => {
+    const target = wardNamed('Tỉnh Hưng Yên', 'Xã Đông Hưng');
+    expect(target).toBeTruthy();
+    for (const raw of [
+      'Thôn 3, Xã Đông Hợp, Tỉnh Thái Bình',
+      'Thôn 3, xã Đông Hợp, Thái Bình',
+      'xa Dong Hop, tinh Thai Binh',
+    ]) {
+      const result = searchLegacyAddress(rows, mapping, raw);
+      expect(result.items[0], raw).toMatchObject({
+        provinceCode: target?.provinceCode,
+        wardCode: target?.wardCode,
+      });
+      expect(result.items[0]?.newText, raw).toMatch(/Đông Hưng.*Hưng Yên/i);
+    }
   });
 
   it('Thái Bình (cũ) + xã Tây Thái Ninh → Hưng Yên', () => {

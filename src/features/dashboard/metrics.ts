@@ -294,6 +294,18 @@ export function kpiTitle(range: ChartRange): string {
   return `Chỉ số ${range} ngày gần nhất`;
 }
 
+export type DashboardDeliveryKpi = {
+  shipped: number;
+  refused: number;
+  delivered: number;
+  /** Hàng đợi hiện tại: fulfill = reship, chưa kết thúc. */
+  reship: number;
+  /** Hàng đợi hiện tại: cờ lukewarm, chưa gửi / chưa kết thúc. */
+  lukewarm: number;
+  /** Hàng đợi hiện tại: sự cố giao (ship báo về), chưa kết thúc. */
+  shipIssue: number;
+};
+
 export type DashboardKpi = {
   orders: number;
   revenue: number;
@@ -301,6 +313,8 @@ export type DashboardKpi = {
   /** Tổng số lượng SP đã bán (dòng đơn + đơn legacy), cùng phạm vi KPI. */
   sold: number;
   costedOrders: number;
+  /** Theo `shipped_at` trong kỳ: đã gửi / không nhận / giao thành công. */
+  delivery: DashboardDeliveryKpi;
   deltas: {
     orders: { text: string; tone: DeltaTone };
     revenue: { text: string; tone: DeltaTone };

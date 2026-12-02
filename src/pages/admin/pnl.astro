@@ -121,6 +121,12 @@ function moneyTone(value: number): 'good' | 'bad' | undefined {
   if (value < 0) return 'bad';
   return undefined;
 }
+
+/** Tỉ trọng so với doanh thu đơn hợp lệ; revenue ≤ 0 thì «—». */
+function pctOfRevenue(part: number, revenue: number): string {
+  if (!Number.isFinite(part) || !Number.isFinite(revenue) || revenue <= 0) return '—';
+  return `${Math.round((Math.abs(part) / revenue) * 100)}%`;
+}
 ---
 
 <AdminLayout title="Lãi lỗ">
@@ -360,35 +366,59 @@ function moneyTone(value: number): 'good' | 'bad' | undefined {
               <dl class="pnl-flow">
                 <div class="pnl-flow-row">
                   <dt>Doanh thu (đơn hợp lệ)</dt>
-                  <dd>{formatVnd(w.revenue)}</dd>
+                  <dd>
+                    <span class="pnl-flow-money">{formatVnd(w.revenue)}</span>
+                    <span class="pnl-flow-pct">{pctOfRevenue(w.revenue, w.revenue)}</span>
+                  </dd>
                 </div>
                 <div class="pnl-flow-row">
                   <dt>Doanh thu đã có vốn</dt>
-                  <dd>{formatVnd(w.costedRevenue)}</dd>
+                  <dd>
+                    <span class="pnl-flow-money">{formatVnd(w.costedRevenue)}</span>
+                    <span class="pnl-flow-pct">{pctOfRevenue(w.costedRevenue, w.revenue)}</span>
+                  </dd>
                 </div>
                 <div class="pnl-flow-row" data-tone="cost">
                   <dt>− Vốn hàng <span class="pnl-flow-hint">(gồm tiền công ước lượng)</span></dt>
-                  <dd>−{formatVnd(w.costGoods)}</dd>
+                  <dd>
+                    <span class="pnl-flow-money">−{formatVnd(w.costGoods)}</span>
+                    <span class="pnl-flow-pct">{pctOfRevenue(w.costGoods, w.revenue)}</span>
+                  </dd>
                 </div>
                 <div class="pnl-flow-row" data-tone="cost">
                   <dt>− Chi phí đơn</dt>
-                  <dd>−{formatVnd(w.costExtra)}</dd>
+                  <dd>
+                    <span class="pnl-flow-money">−{formatVnd(w.costExtra)}</span>
+                    <span class="pnl-flow-pct">{pctOfRevenue(w.costExtra, w.revenue)}</span>
+                  </dd>
                 </div>
                 <div class="pnl-flow-row" data-tone="cost">
                   <dt>− Vốn ship</dt>
-                  <dd>−{formatVnd(w.shippingCost)}</dd>
+                  <dd>
+                    <span class="pnl-flow-money">−{formatVnd(w.shippingCost)}</span>
+                    <span class="pnl-flow-pct">{pctOfRevenue(w.shippingCost, w.revenue)}</span>
+                  </dd>
                 </div>
                 <div class="pnl-flow-row" data-tone={moneyTone(w.grossProfit)}>
                   <dt>= Lãi gộp</dt>
-                  <dd>{formatVnd(w.grossProfit)}</dd>
+                  <dd>
+                    <span class="pnl-flow-money">{formatVnd(w.grossProfit)}</span>
+                    <span class="pnl-flow-pct">{pctOfRevenue(w.grossProfit, w.revenue)}</span>
+                  </dd>
                 </div>
                 <div class="pnl-flow-row" data-tone="cost">
                   <dt>− Quảng cáo</dt>
-                  <dd>−{formatVnd(w.adSpend)}</dd>
+                  <dd>
+                    <span class="pnl-flow-money">−{formatVnd(w.adSpend)}</span>
+                    <span class="pnl-flow-pct">{pctOfRevenue(w.adSpend, w.revenue)}</span>
+                  </dd>
                 </div>
                 <div class="pnl-flow-row pnl-flow-result" data-tone={moneyTone(w.profitAfterAds)}>
                   <dt>Lãi sau quảng cáo</dt>
-                  <dd>{formatVnd(w.profitAfterAds)}</dd>
+                  <dd>
+                    <span class="pnl-flow-money">{formatVnd(w.profitAfterAds)}</span>
+                    <span class="pnl-flow-pct">{pctOfRevenue(w.profitAfterAds, w.revenue)}</span>
+                  </dd>
                 </div>
               </dl>
             </div>
@@ -941,6 +971,10 @@ function moneyTone(value: number): 'good' | 'bad' | undefined {
     color: var(--color-muted, #7a746a);
   }
   .pnl-flow-row dd {
+    display: inline-flex;
+    align-items: baseline;
+    justify-content: flex-end;
+    gap: 0.55rem;
     margin: 0;
     flex: 0 0 auto;
     font-size: 0.98rem;
@@ -950,16 +984,27 @@ function moneyTone(value: number): 'good' | 'bad' | undefined {
     text-align: right;
     white-space: nowrap;
   }
+  .pnl-flow-money {
+    min-width: 7.5rem;
+    text-align: right;
+  }
+  .pnl-flow-pct {
+    min-width: 2.75rem;
+    color: var(--color-muted, #7a746a);
+    font-size: 0.84rem;
+    font-weight: 600;
+    text-align: right;
+  }
   .pnl-flow-row[data-tone='cost'] dt,
-  .pnl-flow-row[data-tone='cost'] dd {
+  .pnl-flow-row[data-tone='cost'] .pnl-flow-money {
     color: color-mix(in srgb, #8a4b2d 85%, #333);
   }
   .pnl-flow-row[data-tone='good'] dt,
-  .pnl-flow-row[data-tone='good'] dd {
+  .pnl-flow-row[data-tone='good'] .pnl-flow-money {
     color: #1f6b3a;
   }
   .pnl-flow-row[data-tone='bad'] dt,
-  .pnl-flow-row[data-tone='bad'] dd {
+  .pnl-flow-row[data-tone='bad'] .pnl-flow-money {
     color: #a11d2b;
   }
   .pnl-flow-result {
@@ -972,9 +1017,13 @@ function moneyTone(value: number): 'good' | 'bad' | undefined {
     font-size: 0.98rem;
     font-weight: 650;
   }
-  .pnl-flow-result dd {
+  .pnl-flow-result .pnl-flow-money {
     font-size: 1.08rem;
     font-weight: 750;
+  }
+  .pnl-flow-result .pnl-flow-pct {
+    font-size: 0.9rem;
+    font-weight: 650;
   }
   .pnl-table-scroll {
     box-sizing: border-box;
@@ -1114,11 +1163,19 @@ function moneyTone(value: number): 'good' | 'bad' | undefined {
     }
     .pnl-flow-row dd {
       font-size: 0.95rem;
+      gap: 0.4rem;
+    }
+    .pnl-flow-money {
+      min-width: 6.5rem;
+    }
+    .pnl-flow-pct {
+      min-width: 2.4rem;
+      font-size: 0.8rem;
     }
     .pnl-flow-result {
       padding: 0.65rem 0.75rem;
     }
-    .pnl-flow-result dd {
+    .pnl-flow-result .pnl-flow-money {
       font-size: 1.05rem;
     }
     .pnl-table th,

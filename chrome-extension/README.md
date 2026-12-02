@@ -9,7 +9,7 @@ POS production: `https://vongdautambyanh.com/admin`
 1. Mở `chrome://extensions`
 2. Bật **Developer mode**
 3. **Load unpacked** → chọn thư mục `chrome-extension` (hoặc **Reload** nếu đã cài)
-4. Xác nhận version **1.10.33** (hoặc mới hơn)
+4. Xác nhận version **1.10.36** (hoặc mới hơn)
 5. Đăng nhập admin trên tab thường: `https://vongdautambyanh.com/admin/login`  
    (phiên cũ trên `*.workers.dev` không còn dùng được)
 6. F5 trang chat Pancake / Zalo

@@ -10,9 +10,16 @@
     type DashboardBreakdown,
     type DashboardKpi,
   } from '../../features/dashboard/metrics';
+  import { orderAdminQuery } from '../../features/orders/orders';
   import { formatVnd } from '../../lib/money';
   import { routes } from '../../lib/routes';
   import OrdersTrendChart from './OrdersTrendChart.svelte';
+
+  const lukewarmOrdersHref = orderAdminQuery({ status: 'lukewarm' });
+  const reshipOrdersHref = orderAdminQuery({ status: 'reship' });
+  const shipIssueOrdersHref = orderAdminQuery({ status: 'ship_issue' });
+  const refusedOrdersHref = orderAdminQuery({ status: 'refused' });
+  const shippedOrdersHref = orderAdminQuery({ status: 'shipped' });
 
   type Props = {
     kpis: Record<ChartRange, DashboardKpi>;
@@ -47,6 +54,18 @@
       ? `Trên ${kpi.costedOrders}/${kpi.orders} đơn có chi phí`
       : kpi.deltas.profit.text,
   );
+  const deliveryShare = $derived.by(() => {
+    const shipped = kpi.delivery.shipped;
+    if (shipped <= 0) {
+      return { refused: '—', delivered: '—' };
+    }
+    const refusedPct = Math.round((kpi.delivery.refused / shipped) * 100);
+    const deliveredPct = Math.round((kpi.delivery.delivered / shipped) * 100);
+    return {
+      refused: `${refusedPct}% đơn đã gửi`,
+      delivered: `${deliveredPct}% đơn đã gửi`,
+    };
+  });
 
   const provinceMax = $derived(Math.max(1, ...breakdown.provinces.map((item) => item.orders)));
   const sourceMax = $derived(Math.max(1, ...breakdown.sources.map((item) => item.orders)));
@@ -96,6 +115,48 @@
         <p class="dash-kpi-label">Số sản phẩm đã bán</p>
         <p class="dash-kpi-value">{kpi.sold.toLocaleString('vi-VN')}</p>
         <p class="dash-delta" data-tone={kpi.deltas.sold.tone}>{kpi.deltas.sold.text}</p>
+      </li>
+    </ul>
+    <ul class="dash-kpis dash-kpis-delivery mt-3" aria-label="Giao hàng và hàng đợi">
+      <li>
+        <a class="dash-card dash-kpi dash-kpi-link" href={shippedOrdersHref} title="Xem đơn đã gửi hàng">
+          <p class="dash-kpi-label">Đã gửi hàng</p>
+          <p class="dash-kpi-value">{kpi.delivery.shipped.toLocaleString('vi-VN')}</p>
+          <p class="dash-delta">Theo ngày gửi</p>
+        </a>
+      </li>
+      <li>
+        <a class="dash-card dash-kpi dash-kpi-link" href={refusedOrdersHref} title="Xem đơn khách không nhận">
+          <p class="dash-kpi-label">Khách không nhận</p>
+          <p class="dash-kpi-value">{kpi.delivery.refused.toLocaleString('vi-VN')}</p>
+          <p class="dash-delta">{deliveryShare.refused}</p>
+        </a>
+      </li>
+      <li class="dash-card dash-kpi">
+        <p class="dash-kpi-label">Giao thành công</p>
+        <p class="dash-kpi-value">{kpi.delivery.delivered.toLocaleString('vi-VN')}</p>
+        <p class="dash-delta">{deliveryShare.delivered}</p>
+      </li>
+      <li>
+        <a class="dash-card dash-kpi dash-kpi-link" href={shipIssueOrdersHref} title="Xem đơn sự cố giao">
+          <p class="dash-kpi-label">Sự cố giao</p>
+          <p class="dash-kpi-value">{kpi.delivery.shipIssue.toLocaleString('vi-VN')}</p>
+          <p class="dash-delta">Hàng đợi hiện tại · bấm để lọc</p>
+        </a>
+      </li>
+      <li>
+        <a class="dash-card dash-kpi dash-kpi-link" href={reshipOrdersHref} title="Xem đơn chờ gửi lại">
+          <p class="dash-kpi-label">Chờ gửi lại</p>
+          <p class="dash-kpi-value">{kpi.delivery.reship.toLocaleString('vi-VN')}</p>
+          <p class="dash-delta">Hàng đợi hiện tại · bấm để lọc</p>
+        </a>
+      </li>
+      <li>
+        <a class="dash-card dash-kpi dash-kpi-link" href={lukewarmOrdersHref} title="Xem đơn hời hợt">
+          <p class="dash-kpi-label">Hời hợt</p>
+          <p class="dash-kpi-value">{kpi.delivery.lukewarm.toLocaleString('vi-VN')}</p>
+          <p class="dash-delta">Hàng đợi hiện tại · bấm để lọc</p>
+        </a>
       </li>
     </ul>
   </section>

@@ -63,6 +63,8 @@ export type SpxExportOrder = {
   fulfillStatus: string | null;
   /** zalo | facebook | tiktok | web — tiền tố nguồn ở đầu tên SP. */
   source: string | null;
+  /** 1 = khách không nhận — bỏ qua khi export SPX. */
+  refused: number;
   shipOn: number | null;
   totalPrice: number;
   payState: string | null;
@@ -159,6 +161,10 @@ export function mapOrdersToSpxRows(
   for (const order of orders) {
     if (order.status === 'completed' || order.status === 'cancelled') {
       skipped.push({ orderId: order.id, code: order.code, reason: 'Đơn đã kết thúc.' });
+      continue;
+    }
+    if (order.refused === 1) {
+      skipped.push({ orderId: order.id, code: order.code, reason: 'Khách không nhận hàng.' });
       continue;
     }
     if (isShipLaterFuture(order.shipOn, now)) {

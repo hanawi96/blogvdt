@@ -15,9 +15,8 @@ import {
 import { getPublicSite } from '../features/settings/settings';
 import OrderDialog from '../components/public/OrderDialog.astro';
 import { listPublicAddons, type PublicAddon } from '../features/products/addons';
-import { listOrderCosts } from '../features/costs/order-costs';
 import { listPublicComboPricing, type PublicComboPricing } from '../features/home-collections/collections';
-import { baseCustomerShippingFee } from '../features/shipping/customer-fee';
+import { loadCustomerShippingFee } from '../features/shipping/customer-fee';
 import PublicLayout from '../layouts/PublicLayout.astro';
 import { createDb } from '../lib/db/client';
 import { getDbBinding, getSiteOrigin } from '../lib/cloudflare/env';
@@ -72,7 +71,7 @@ async function loadCatalog() {
       listSellableProductCategories(db),
       listPublicAddons(db),
       listPublicComboPricing(db),
-      listOrderCosts(db).then((costs) => baseCustomerShippingFee(costs)),
+      loadCustomerShippingFee(db),
     ]);
     return {
       site,

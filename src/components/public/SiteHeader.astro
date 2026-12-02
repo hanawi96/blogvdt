@@ -755,33 +755,51 @@ function current(href: string): boolean {
       nextLines = withAddon.lines;
     }
     store(nextLines);
-    // Bắn AddToCart cho Meta Pixel. content_ids = slug SP (khớp ViewContent / Purchase).
-    // fbq chỉ tồn tại khi admin đã dán Pixel ID.
+    // Bắn AddToCart: Meta Pixel + gtag (GA4 / Google Ads remarketing).
+    // fbq/gtag chỉ tồn tại khi admin đã cấu hình ID tương ứng.
     try {
-      const fbq = (window as unknown as { fbq?: (...args: unknown[]) => void }).fbq;
-      if (typeof fbq === 'function') {
-        const slug = String(data.get('slug') ?? '').trim();
-        const qty = Number.isInteger(quantity) ? quantity : 1;
-        if (slug) {
-          const basePrice = Number(data.get('price') ?? '');
-          const unit =
-            Number.isFinite(basePrice) && basePrice > 0
-              ? weight
-                ? applyWeightPrice(basePrice, weight)
-                : basePrice
-              : NaN;
+      const slug = String(data.get('slug') ?? '').trim();
+      const qty = Number.isInteger(quantity) ? quantity : 1;
+      if (slug) {
+        const basePrice = Number(data.get('price') ?? '');
+        const unit =
+          Number.isFinite(basePrice) && basePrice > 0
+            ? weight
+              ? applyWeightPrice(basePrice, weight)
+              : basePrice
+            : NaN;
+        const productName = String(data.get('product_name') ?? '').trim();
+        const hasMoney = Number.isFinite(unit) && unit > 0;
+        const value = hasMoney ? unit * qty : undefined;
+
+        const win = window as unknown as {
+          fbq?: (...args: unknown[]) => void;
+          gtag?: (...args: unknown[]) => void;
+        };
+
+        if (typeof win.fbq === 'function') {
           const payload: Record<string, unknown> = {
             content_type: 'product',
             content_ids: [slug],
             contents: [{ id: slug, quantity: qty }],
           };
-          const productName = String(data.get('product_name') ?? '').trim();
           if (productName) payload.content_name = productName.slice(0, 200);
-          if (Number.isFinite(unit) && unit > 0) {
-            payload.value = unit * qty;
+          if (value !== undefined) {
+            payload.value = value;
             payload.currency = 'VND';
           }
-          fbq('track', 'AddToCart', payload);
+          win.fbq('track', 'AddToCart', payload);
+        }
+
+        if (typeof win.gtag === 'function') {
+          const gtagPayload: Record<string, unknown> = {
+            items: [{ item_id: slug, quantity: qty, ...(productName ? { item_name: productName.slice(0, 200) } : {}) }],
+          };
+          if (value !== undefined) {
+            gtagPayload.value = value;
+            gtagPayload.currency = 'VND';
+          }
+          win.gtag('event', 'add_to_cart', gtagPayload);
         }
       }
     } catch {

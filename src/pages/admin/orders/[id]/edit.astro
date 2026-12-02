@@ -18,7 +18,7 @@ import {
   type StaffLineInput,
 } from '../../../../features/orders/staff';
 import { isShippingOrderCost, listOrderCosts } from '../../../../features/costs/order-costs';
-import { baseCustomerShippingFee, qualifiesFreeShip, shipGroupOf } from '../../../../features/shipping/customer-fee';
+import { loadCustomerShippingFee, qualifiesFreeShip, shipGroupOf } from '../../../../features/shipping/customer-fee';
 import { listStaffPickerProducts, listStaffProductChoices } from '../../../../features/products/public';
 import { createDb } from '../../../../lib/db/client';
 import { getDbBinding } from '../../../../lib/cloudflare/env';
@@ -51,7 +51,7 @@ const editorChoices = [
 ];
 const discountChoices = await listStaffDiscountChoices(db, Date.now(), order.discountCode ? [order.discountCode] : []);
 const shippingCosts = (await listOrderCosts(db)).filter((cost) => cost.active && isShippingOrderCost(cost.name));
-const defaultShippingFeeAmount = baseCustomerShippingFee(shippingCosts);
+const defaultShippingFeeAmount = await loadCustomerShippingFee(db);
 const defaultShippingFee = defaultShippingFeeAmount > 0 ? groupDigits(String(defaultShippingFeeAmount), 8) : '';
 
 const goodsTotal = order.compensation === 1 ? (order.subtotal ?? order.totalPrice) : order.totalPrice - order.shippingFee;

@@ -4,7 +4,7 @@ import { isShippingOrderCost, listOrderCosts } from '../../../features/costs/ord
 import { ORDER_SOURCES, PAY_STATES, STAFF_SHIP_DAY_PRESETS } from '../../../features/orders/staff';
 import { listStaffPickerProducts } from '../../../features/products/public';
 import { WEIGHT_SCALES, weightChips, weightExtras } from '../../../features/products/weight';
-import { baseCustomerShippingFee } from '../../../features/shipping/customer-fee';
+import { loadCustomerShippingFee } from '../../../features/shipping/customer-fee';
 import { createDb } from '../../../lib/db/client';
 import { getDbBinding } from '../../../lib/cloudflare/env';
 import { groupDigits } from '../../../lib/group-digits';
@@ -34,7 +34,7 @@ export const GET: APIRoute = async ({ locals, url }) => {
     const shippingCosts = orderCosts
       .filter((cost) => cost.active && isShippingOrderCost(cost.name))
       .map((cost) => ({ name: cost.name, kind: cost.kind, value: cost.value }));
-    const defaultShippingFeeAmount = baseCustomerShippingFee(shippingCosts);
+    const defaultShippingFeeAmount = await loadCustomerShippingFee(db);
     const defaultShippingFee = defaultShippingFeeAmount > 0 ? groupDigits(String(defaultShippingFeeAmount), 8) : '';
 
     const weightScales = (Object.keys(WEIGHT_SCALES) as Array<keyof typeof WEIGHT_SCALES>).map((scale) => ({

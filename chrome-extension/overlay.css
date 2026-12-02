@@ -648,6 +648,17 @@ html.vdt-zalo-inset.vdt-zalo-resizing #chatViewContainer {
   color: #c2410c;
 }
 
+#vdt-pos-overlay-root .vdt-pill-name {
+  max-width: 7.5rem;
+  overflow: hidden;
+  border-color: #e5e7eb;
+  background: #fff;
+  color: #374151;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 #vdt-pos-overlay-root .vdt-pill-phone {
   border-color: #e5e7eb;
   background: #fff;

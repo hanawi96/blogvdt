@@ -7,7 +7,6 @@ import AddonPicker from '../components/public/AddonPicker.astro';
 import { addCartLine, CART_COOKIE, CART_MAX_NOTE, cartCookieOptions, parseCart, postedCartLines, serializeCart, type CartLine } from '../features/cart/cart';
 import { applyDiscount, type DiscountQuote } from '../features/discounts/quote';
 import { priceDiscount } from '../features/discounts/discounts';
-import { listOrderCosts } from '../features/costs/order-costs';
 import {
   addonUnitWithBundleOffers,
   listActiveAddonBundleOffers,
@@ -29,7 +28,7 @@ import { productRequiresTagName, TAG_NAME_MAX } from '../features/products/tag-n
 import { isValidQty, qtyBounds, qtyRequiredMessage } from '../features/products/qty';
 import { applyWeightPrice, isValidWeight, requiresWeight, weightRequiredMessage, weightSurchargeLabel } from '../features/products/weight';
 import { getPublicSite } from '../features/settings/settings';
-import { baseCustomerShippingFee, resolveCustomerShippingFee, shipGroupOf } from '../features/shipping/customer-fee';
+import { loadCustomerShippingFee, resolveCustomerShippingFee, shipGroupOf } from '../features/shipping/customer-fee';
 import PublicLayout from '../layouts/PublicLayout.astro';
 import { createDb } from '../lib/db/client';
 import { getDbBinding } from '../lib/cloudflare/env';
@@ -48,7 +47,7 @@ let errors: FieldErrors = {};
 const values = { customerName: '', phone: '', address: '', provinceCode: '', wardCode: '', addressLine: '', note: '', paymentMethod: '', discountCode: '' };
 let quote: DiscountQuote | null = null;
 Astro.response.headers.set('Cache-Control', 'private, no-store');
-const shipBaseFee = loaded.db ? baseCustomerShippingFee(await listOrderCosts(loaded.db)) : 0;
+const shipBaseFee = loaded.db ? await loadCustomerShippingFee(loaded.db) : 0;
 
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();

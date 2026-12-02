@@ -7,7 +7,6 @@ import OrderDialog from '../components/public/OrderDialog.astro';
 import { listPublicAddons, type PublicAddon } from '../features/products/addons';
 import { BRACELET_PROCESS_STEPS, BRACELET_PROCESS_VIDEO_ID } from '../features/content/bracelet-process';
 import { FAQ_ITEMS } from '../features/content/faq';
-import { listOrderCosts } from '../features/costs/order-costs';
 import {
   listPublicComboPricing,
   listPublicHomeCollections,
@@ -27,7 +26,7 @@ import {
 import { listFeaturedProducts } from '../features/products/featured';
 import { listHomeFeedback } from '../features/feedback/feedback';
 import { getPublicSite } from '../features/settings/settings';
-import { baseCustomerShippingFee } from '../features/shipping/customer-fee';
+import { loadCustomerShippingFee } from '../features/shipping/customer-fee';
 import { createDb } from '../lib/db/client';
 import { getDbBinding, getSiteOrigin } from '../lib/cloudflare/env';
 import PublicLayout from '../layouts/PublicLayout.astro';
@@ -213,7 +212,7 @@ async function loadHome(query: CatalogQuery) {
       listPublicAddons(db),
       listPublicHomeCollections(db),
       listPublicComboPricing(db),
-      listOrderCosts(db).then((costs) => baseCustomerShippingFee(costs)),
+      loadCustomerShippingFee(db),
     ]);
     return {
       site: siteRow,

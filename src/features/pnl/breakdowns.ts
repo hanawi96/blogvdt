@@ -9,7 +9,7 @@ import type { PnlPeriod } from './period';
 
 const num = (expression: ReturnType<typeof sql>) => sql<number>`coalesce(${expression}, 0)`.mapWith(Number);
 
-const statsOk = sql`${orders.status} <> 'cancelled' AND ${orders.compensation} = 0`;
+const statsOk = sql`${orders.status} <> 'cancelled' AND ${orders.compensation} = 0 AND ${orders.refused} = 0`;
 const costed = sql`${orders.costGoods} is not null and ${orders.costExtra} is not null`;
 const profitExpr = sql`${orders.totalPrice} - ${orders.costGoods} - ${orders.costExtra} - coalesce(${orders.shippingCost}, 0)`;
 
@@ -144,6 +144,7 @@ async function loadUncostedSamples(db: AppDb, period: PnlPeriod): Promise<PnlUnc
         lt(orders.createdAt, period.end),
         ne(orders.status, 'cancelled'),
         eq(orders.compensation, 0),
+        eq(orders.refused, 0),
         or(isNull(orders.costGoods), isNull(orders.costExtra)),
       ),
     )
@@ -180,7 +181,14 @@ async function loadBySource(db: AppDb, period: PnlPeriod): Promise<PnlSourceRow[
 
 async function loadTopProducts(db: AppDb, period: PnlPeriod): Promise<PnlProductRank[]> {
   const inPeriod = and(gte(orders.createdAt, period.start), lt(orders.createdAt, period.end));
-  const costedOk = and(inPeriod, ne(orders.status, 'cancelled'), eq(orders.compensation, 0), isNotNull(orders.costGoods), isNotNull(orders.costExtra));
+  const costedOk = and(
+    inPeriod,
+    ne(orders.status, 'cancelled'),
+    eq(orders.compensation, 0),
+    eq(orders.refused, 0),
+    isNotNull(orders.costGoods),
+    isNotNull(orders.costExtra),
+  );
   const legacyOnly = sql`not exists (select 1 from order_items where order_items.order_id = ${orders.id})`;
 
   const [itemRows, legacyRows] = await Promise.all([

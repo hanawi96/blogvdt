@@ -228,7 +228,7 @@ export async function listStaffPickerProducts(
       })
       .from(orderItems)
       .innerJoin(orders, eq(orderItems.orderId, orders.id))
-      .where(and(isNotNull(orderItems.productId), ne(orders.status, 'cancelled'), eq(orders.compensation, 0)))
+      .where(and(isNotNull(orderItems.productId), ne(orders.status, 'cancelled'), eq(orders.compensation, 0), eq(orders.refused, 0)))
       .groupBy(orderItems.productId),
     db
       .select({
@@ -241,6 +241,7 @@ export async function listStaffPickerProducts(
           isNotNull(orders.productId),
           ne(orders.status, 'cancelled'),
           eq(orders.compensation, 0),
+          eq(orders.refused, 0),
           notExists(db.select({ id: orderItems.id }).from(orderItems).where(eq(orderItems.orderId, orders.id))),
         ),
       )

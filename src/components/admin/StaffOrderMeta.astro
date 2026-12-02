@@ -111,8 +111,8 @@ function shippingText(cost: { kind: OrderCostKind; value: number }): string {
     </label>
   </div>
   <p class="od-note mt-2">
-    Phí ship vốn {shippingCosts.length === 0 ? 'chưa khai trong chi phí đơn.' : shippingCosts.map((cost) => `${cost.name}: ${shippingText(cost)}`).join(', ')}.
-    Lấy từ trang Chi phí theo đơn, chụp lúc lưu đơn.
+    Phí ship khách trả mặc định lấy từ cấu hình «Phí ship thu khách» (trang Chi phí), có thể sửa trên đơn.
+    Vốn ship {shippingCosts.length === 0 ? 'chưa khai trong chi phí đơn.' : shippingCosts.map((cost) => `${cost.name}: ${shippingText(cost)}`).join(', ')} — chỉ trừ lãi, không phải số thu khách.
   </p>
   {error && <p class="error-text mt-3" role="alert">{error}</p>}
 </div>

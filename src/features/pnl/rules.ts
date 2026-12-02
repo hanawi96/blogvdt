@@ -1,7 +1,7 @@
 /**
  * Quy ước P&L — mô hình A (giữ tiền công trong vốn đơn như hiện tại).
  *
- * - Đơn hợp lệ: status ≠ cancelled và compensation = 0.
+ * - Đơn hợp lệ: status ≠ cancelled, compensation = 0, refused = 0.
  * - Doanh thu: tổng total_price đơn hợp lệ.
  * - Lãi gộp / vốn: chỉ đơn đã có đủ cost_goods + cost_extra (cùng dashboard).
  *   Công thức lãi gộp/đơn: total_price − cost_goods − cost_extra − shipping_cost.

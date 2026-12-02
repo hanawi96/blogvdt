@@ -11,7 +11,7 @@ import { buildPnlWaterfall, type PnlWaterfall } from './waterfall';
 const num = (expression: ReturnType<typeof sql>) => sql<number>`coalesce(${expression}, 0)`.mapWith(Number);
 
 /** Không hủy, không gửi bù — khớp dashboard. */
-const statsOk = sql`${orders.status} <> 'cancelled' AND ${orders.compensation} = 0`;
+const statsOk = sql`${orders.status} <> 'cancelled' AND ${orders.compensation} = 0 AND ${orders.refused} = 0`;
 const costed = sql`${orders.costGoods} is not null and ${orders.costExtra} is not null`;
 
 export type PnlOverview = {

@@ -2980,39 +2980,6 @@
     font-weight: 600;
     cursor: pointer;
   }
-  .product-sales-badge {
-    position: absolute;
-    right: 0.55rem;
-    bottom: 0.55rem;
-    z-index: 1;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.2rem;
-    max-width: calc(100% - 1.1rem);
-    padding: 0.2rem 0.45rem;
-    border-radius: 999px;
-    background: color-mix(in oklab, var(--color-surface) 88%, transparent);
-    color: var(--color-heading);
-    font-size: 0.72rem;
-    font-weight: 650;
-    line-height: 1.2;
-    box-shadow: 0 6px 14px -10px color-mix(in oklab, var(--color-heading) 45%, transparent);
-    pointer-events: none;
-  }
-  .product-sales-star {
-    color: #e6a817;
-    font-size: 0.78rem;
-    line-height: 1;
-  }
-  .product-sales-score {
-    font-variant-numeric: tabular-nums;
-  }
-  .product-sales-count {
-    color: var(--color-muted);
-    font-weight: 500;
-    white-space: nowrap;
-  }
-
   .order-total {
     margin-top: 1.25rem;
     padding-top: 0.9rem;
@@ -3869,6 +3836,72 @@
   .order-today-source[data-source='tiktok'] {
     background: color-mix(in oklab, #2c2825 12%, var(--color-surface));
   }
+  .order-queue-chips {
+    display: inline-flex;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 0.5rem;
+  }
+  .order-queue-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    border: 0;
+    border-radius: var(--radius-md);
+    padding: 0.45rem 0.7rem;
+    font-size: 0.875rem;
+    font-weight: 650;
+    line-height: 1.3;
+    text-decoration: none;
+  }
+  .order-queue-chip-label {
+    font-weight: 600;
+  }
+  .order-queue-chip-count {
+    display: inline-grid;
+    place-items: center;
+    min-width: 1.55rem;
+    height: 1.55rem;
+    padding: 0 0.35rem;
+    border-radius: 999px;
+    color: #fff;
+    font-size: 0.8125rem;
+    font-weight: 700;
+  }
+  .order-queue-chip[data-tone='ship-issue'] {
+    background: color-mix(in srgb, #0284c8 10%, var(--color-surface));
+    color: #0369a1;
+  }
+  .order-queue-chip[data-tone='ship-issue'] .order-queue-chip-count {
+    background: #0284c8;
+  }
+  .order-queue-chip[data-tone='ship-issue']:hover {
+    background: color-mix(in srgb, #0284c8 16%, var(--color-surface));
+  }
+  .order-queue-chip[data-tone='ship-issue'][data-active='true'] {
+    background: color-mix(in srgb, #0284c8 20%, var(--color-surface));
+  }
+  .order-queue-chip[data-tone='ship-issue']:focus-visible {
+    outline: 2px solid #0284c8;
+    outline-offset: 2px;
+  }
+  .order-queue-chip[data-tone='lukewarm'] {
+    background: color-mix(in srgb, #dc2626 10%, var(--color-surface));
+    color: #b42318;
+  }
+  .order-queue-chip[data-tone='lukewarm'] .order-queue-chip-count {
+    background: #dc2626;
+  }
+  .order-queue-chip[data-tone='lukewarm']:hover {
+    background: color-mix(in srgb, #dc2626 16%, var(--color-surface));
+  }
+  .order-queue-chip[data-tone='lukewarm'][data-active='true'] {
+    background: color-mix(in srgb, #dc2626 20%, var(--color-surface));
+  }
+  .order-queue-chip[data-tone='lukewarm']:focus-visible {
+    outline: 2px solid #dc2626;
+    outline-offset: 2px;
+  }
   .order-pending-revenue {
     display: inline-flex;
     flex-wrap: wrap;
@@ -4479,6 +4512,132 @@
   }
   /* Hàng thẻ tên nằm chung khung với «Theo ngày». */
 
+  .order-queue-dialog {
+    width: min(32rem, calc(100% - 2rem));
+    max-height: calc(100dvh - 2rem);
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--color-ink);
+    overflow: auto;
+  }
+  .order-queue-dialog::backdrop {
+    background: color-mix(in srgb, var(--color-ink) 45%, transparent);
+  }
+  .order-queue-dialog-card {
+    background: var(--color-surface);
+    padding: 1.05rem 1.1rem 1.15rem;
+  }
+  .order-queue-dialog-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 0.95rem;
+  }
+  .order-queue-dialog-head h2 {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 650;
+  }
+  .order-queue-dialog-code {
+    margin: 0.2rem 0 0;
+    color: var(--color-muted);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+  .order-queue-dialog-close {
+    width: 2rem;
+    height: 2rem;
+    flex: 0 0 auto;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--color-muted);
+    font-size: 1.35rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .order-queue-dialog-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem;
+  }
+  .order-queue-option {
+    min-height: 2.75rem;
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    padding: 0.7rem 0.85rem;
+    color: var(--color-ink);
+    font-size: 0.875rem;
+    font-weight: 650;
+    line-height: 1.25;
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .order-queue-option:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--color-primary) 40%, var(--color-line));
+    background: color-mix(in srgb, var(--color-primary) 6%, var(--color-surface));
+  }
+  .order-queue-option:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 1px;
+  }
+  .order-queue-option.is-current {
+    cursor: default;
+    opacity: 1;
+  }
+  .order-queue-option:disabled:not(.is-current) {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+  .order-queue-option[data-fulfill='shipped'] {
+    border-color: color-mix(in srgb, #16a34a 35%, var(--color-line));
+    color: #15803d;
+  }
+  .order-queue-option[data-fulfill='shipped'].is-current {
+    background: color-mix(in srgb, #16a34a 12%, var(--color-surface));
+  }
+  .order-queue-option[data-fulfill='ship_issue'] {
+    border-color: color-mix(in srgb, #0284c8 40%, var(--color-line));
+    color: #0369a1;
+  }
+  .order-queue-option[data-fulfill='ship_issue'].is-current {
+    background: color-mix(in srgb, #0284c8 12%, var(--color-surface));
+  }
+  .order-queue-option[data-fulfill='reship'] {
+    border-color: color-mix(in srgb, #d97706 40%, var(--color-line));
+    color: #b45309;
+  }
+  .order-queue-option[data-fulfill='reship'].is-current {
+    background: color-mix(in srgb, #d97706 12%, var(--color-surface));
+  }
+  .order-queue-option[data-fulfill='refused'] {
+    border-color: color-mix(in srgb, #7c3aed 40%, var(--color-line));
+    color: #6d28d9;
+  }
+  .order-queue-option[data-fulfill='refused'].is-current {
+    background: color-mix(in srgb, #7c3aed 12%, var(--color-surface));
+  }
+  .order-queue-option[data-fulfill='lukewarm'] {
+    border-color: color-mix(in srgb, #dc2626 35%, var(--color-line));
+    color: #b42318;
+  }
+  .order-queue-option[data-fulfill='lukewarm'].is-current {
+    background: color-mix(in srgb, #dc2626 10%, var(--color-surface));
+  }
+  .order-queue-option[data-fulfill='later'] {
+    border-color: color-mix(in srgb, var(--color-primary) 35%, var(--color-line));
+    color: var(--color-primary-strong);
+  }
+  .order-queue-option[data-fulfill='later'].is-current {
+    background: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface));
+  }
+
   .order-ship-later-dialog {
     width: min(22rem, calc(100% - 2rem));
     max-height: calc(100dvh - 2rem);
@@ -5008,10 +5167,11 @@
     color: var(--color-muted);
   }
   .order-status-select {
-    display: block;
-    width: auto;
-    min-width: 9.75rem;
+    display: inline-flex;
+    align-items: center;
+    width: fit-content;
     max-width: 100%;
+    justify-self: start;
     border: 1px solid var(--color-line);
     border-radius: var(--radius-md);
     background: var(--color-surface);
@@ -5020,7 +5180,19 @@
     font-size: 0.8125rem;
     font-weight: 600;
     line-height: 1.3;
+    text-align: left;
     cursor: pointer;
+  }
+  button.order-status-select::after {
+    content: '';
+    width: 0.35rem;
+    height: 0.35rem;
+    margin-left: 0.45rem;
+    border-right: 1.6px solid currentColor;
+    border-bottom: 1.6px solid currentColor;
+    opacity: 0.7;
+    transform: rotate(45deg) translateY(-1px);
+    flex: 0 0 auto;
   }
   .order-status-select[data-fulfill='shipped'] {
     border-color: color-mix(in srgb, var(--color-primary) 40%, var(--color-line));
@@ -5032,6 +5204,16 @@
     border-color: color-mix(in srgb, #d97706 40%, var(--color-line));
     background: color-mix(in srgb, #d97706 12%, var(--color-surface));
     color: #b45309;
+  }
+  .order-status-select[data-fulfill='refused'] {
+    border-color: color-mix(in srgb, #7c3aed 40%, var(--color-line));
+    background: color-mix(in srgb, #7c3aed 12%, var(--color-surface));
+    color: #6d28d9;
+  }
+  .order-status-select[data-fulfill='ship_issue'] {
+    border-color: color-mix(in srgb, #0284c8 40%, var(--color-line));
+    background: color-mix(in srgb, #0284c8 12%, var(--color-surface));
+    color: #0369a1;
   }
   .order-status-select:focus-visible {
     outline: 2px solid var(--color-primary);
@@ -5187,6 +5369,11 @@
     border-color: #e08a8a;
     background: #fde8e8;
     color: #b42318;
+  }
+  .od-chip-ship-issue {
+    border-color: color-mix(in srgb, #0284c8 45%, var(--color-line));
+    background: color-mix(in srgb, #0284c8 12%, var(--color-surface));
+    color: #0369a1;
   }
   .od-hero-total {
     display: grid;
@@ -5419,6 +5606,26 @@
     background: color-mix(in srgb, #d97706 12%, var(--color-surface));
     color: #b45309;
   }
+  .od-fulfill-btn[data-fulfill='refused'].is-current {
+    border-color: color-mix(in srgb, #7c3aed 40%, var(--color-line));
+    background: color-mix(in srgb, #7c3aed 12%, var(--color-surface));
+    color: #6d28d9;
+  }
+  .od-fulfill-btn[data-fulfill='ship_issue'].is-current {
+    border-color: color-mix(in srgb, #0284c8 40%, var(--color-line));
+    background: color-mix(in srgb, #0284c8 12%, var(--color-surface));
+    color: #0369a1;
+  }
+  .order-shipped-pill[data-fulfill='refused'] {
+    border-color: color-mix(in srgb, #7c3aed 40%, var(--color-line));
+    background: color-mix(in srgb, #7c3aed 12%, var(--color-surface));
+    color: #6d28d9;
+  }
+  .order-shipped-pill[data-fulfill='ship_issue'] {
+    border-color: color-mix(in srgb, #0284c8 40%, var(--color-line));
+    background: color-mix(in srgb, #0284c8 12%, var(--color-surface));
+    color: #0369a1;
+  }
   .od-complete-form {
     margin-top: 0.75rem;
   }
@@ -5613,6 +5820,12 @@
     font-size: 0.75rem;
     font-weight: 600;
     line-height: 1.3;
+  }
+  .order-profit-ellipsis {
+    display: inline-flex;
+    align-items: center;
+    color: var(--color-muted);
+    line-height: 1;
   }
   .order-profit[data-sign='gain'] {
     color: var(--color-primary-strong);
@@ -6639,6 +6852,22 @@
       grid-template-columns: repeat(4, minmax(0, 1fr));
     }
   }
+  .product-price-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem 1rem;
+  }
+  .product-meta-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem 1rem;
+  }
+  @media (max-width: 39.99rem) {
+    .product-price-row,
+    .product-meta-row {
+      grid-template-columns: 1fr;
+    }
+  }
   .product-editor {
     display: grid;
     width: 100%;
@@ -7007,8 +7236,28 @@
   .dash-kpis-4 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .dash-kpis-delivery {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .dash-kpi {
     min-width: 0;
+  }
+  a.dash-kpi-link {
+    display: block;
+    color: inherit;
+    text-decoration: none;
+    transition:
+      border-color 0.15s ease,
+      box-shadow 0.15s ease,
+      background-color 0.15s ease;
+  }
+  a.dash-kpi-link:hover {
+    border-color: color-mix(in oklab, var(--color-primary) 45%, var(--color-line));
+    background: color-mix(in oklab, var(--color-primary) 6%, var(--color-surface));
+  }
+  a.dash-kpi-link:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
   }
   .dash-kpi-label {
     color: var(--color-muted);
@@ -7239,6 +7488,9 @@
     .dash-kpis-4 {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
+    .dash-kpis-delivery {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
     .dash-life {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
@@ -7246,6 +7498,9 @@
   @media (min-width: 1024px) {
     .dash-kpis-4 {
       grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .dash-kpis-delivery {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
     .dash-split {
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -8691,6 +8946,12 @@
   .order-table tr[data-lukewarm='1'] > td:first-child {
     box-shadow: inset 3px 0 0 #dc2626;
   }
+  .order-table tr[data-ship-issue='1'] {
+    background: #eef7fc;
+  }
+  .order-table tr[data-ship-issue='1'] > td:first-child {
+    box-shadow: inset 3px 0 0 #0284c8;
+  }
   .order-table tr[data-priority='1'] {
     background: #fff8e7;
   }
@@ -8726,7 +8987,6 @@
     gap: 0.45rem 0.65rem;
     margin: 0 0 0.75rem;
     padding: 0.7rem 0.7rem;
-    border: 1px solid var(--color-line);
     border-radius: var(--radius-lg);
     background: var(--color-surface);
   }
@@ -8785,6 +9045,17 @@
     color: #5b21b6;
   }
   .order-day-chip.order-tag-note-chip[data-copied='1'] {
+    border-color: var(--color-primary);
+    background: color-mix(in srgb, var(--color-primary) 14%, var(--color-surface));
+    color: var(--color-primary-strong);
+  }
+  .order-day-chip.order-tag-note-chip:disabled,
+  .order-day-chip.order-tag-note-chip[data-copied='1']:disabled {
+    cursor: not-allowed;
+    opacity: 0.85;
+    pointer-events: none;
+  }
+  .order-day-chip.order-tag-note-chip:disabled:hover {
     border-color: var(--color-primary);
     background: color-mix(in srgb, var(--color-primary) 14%, var(--color-surface));
     color: var(--color-primary-strong);
@@ -10714,31 +10985,37 @@
       min-width: 0;
       max-width: 100%;
     }
-    .order-toolbar-primary > .field[name='q'],
-    .order-toolbar-primary > input[name='q'] {
+    .order-toolbar.post-toolbar .order-toolbar-primary > .field[name='q'],
+    .order-toolbar.post-toolbar .order-toolbar-primary > input[name='q'] {
       flex: 1 1 auto;
       min-width: 0;
       width: auto;
       max-width: none;
     }
-    .order-filters-toggle {
+    /* Specificity > .post-toolbar .field (flex 12rem / min 11rem) — nút chỉ còn chỗ icon. */
+    .order-toolbar.post-toolbar .order-toolbar-primary > button.field.order-filters-toggle {
+      position: relative;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 0.35rem;
-      flex: 0 0 auto;
-      width: auto;
-      /* Ghi đè .post-toolbar .field (min-width ~11rem) — tránh nút chìa khỏi màn hình. */
-      min-width: 0;
-      max-width: none;
-      padding-inline: 0.75rem;
+      gap: 0;
+      flex: 0 0 2.75rem;
+      width: 2.75rem;
+      min-width: 2.75rem;
+      max-width: 2.75rem;
+      padding-inline: 0;
       white-space: nowrap;
       cursor: pointer;
     }
-    .order-filters-toggle[data-active='true'] .order-filters-dot {
+    .order-toolbar.post-toolbar .order-toolbar-primary > button.field.order-filters-toggle .order-filters-dot {
+      position: absolute;
+      top: 0.4rem;
+      right: 0.4rem;
+    }
+    .order-toolbar.post-toolbar .order-toolbar-primary > button.field.order-filters-toggle[data-active='true'] .order-filters-dot {
       display: block;
     }
-    .order-filters-toggle[aria-expanded='true'] {
+    .order-toolbar.post-toolbar .order-toolbar-primary > button.field.order-filters-toggle[aria-expanded='true'] {
       border-color: color-mix(in srgb, var(--color-primary) 45%, var(--color-line));
       color: var(--color-primary-strong);
     }
@@ -10773,6 +11050,14 @@
     .order-pending-revenue {
       max-width: none;
     }
+    .order-queue-chips {
+      width: 100%;
+    }
+    .order-queue-chip {
+      flex: 1 1 0;
+      min-width: 0;
+      justify-content: space-between;
+    }
     .order-today-summary {
       grid-template-columns: 1fr;
       gap: 0.6rem;
@@ -10804,6 +11089,10 @@
       background: #fdecec;
       box-shadow: inset 3px 0 0 #dc2626;
     }
+    .order-table tr.order-row[data-ship-issue='1'] {
+      background: #eef7fc;
+      box-shadow: inset 3px 0 0 #0284c8;
+    }
     .order-table tr.order-row[data-priority='1'] {
       background: #fff8e7;
       box-shadow: inset 3px 0 0 #eab308;
@@ -10814,7 +11103,8 @@
     }
     .order-table tr.order-row[data-priority='1'] > td:first-child,
     .order-table tr.order-row[data-the-ten='1'] > td:first-child,
-    .order-table tr.order-row[data-lukewarm='1'] > td:first-child {
+    .order-table tr.order-row[data-lukewarm='1'] > td:first-child,
+    .order-table tr.order-row[data-ship-issue='1'] > td:first-child {
       box-shadow: none;
     }
     .order-table tr.order-row:has(input[name='ids']:checked) {

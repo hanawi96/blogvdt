@@ -128,7 +128,7 @@ export async function searchActiveProducts(db: AppDb, query: string): Promise<Pr
 export async function listTopSellingProducts(db: AppDb, limit = 5): Promise<ProductCardHit[]> {
   const sold = sql<number>`(
     coalesce(${products.soldBase}, 0)
-    + coalesce(sum(case when ${orders.status} is not null and ${orders.status} <> 'cancelled' and ${orders.compensation} = 0 then ${orderItems.quantity} else 0 end), 0)
+    + coalesce(sum(case when ${orders.status} is not null and ${orders.status} <> 'cancelled' and ${orders.compensation} = 0 and ${orders.refused} = 0 then ${orderItems.quantity} else 0 end), 0)
   )`;
   const rows = await db
     .select({

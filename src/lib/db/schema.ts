@@ -392,6 +392,10 @@ export const orders = sqliteTable(
     compensation: integer('compensation').notNull().default(0),
     // Hời hợt: khách chốt nhưng chưa chắc (khó liên lạc) — vẫn trong chưa gửi, nền đỏ trên list.
     lukewarm: integer('lukewarm').notNull().default(0),
+    // Khách không nhận sau khi đã gửi. Giữ shipped_at; loại khỏi DT/lãi/SL bán; KPI giao theo shipped_at.
+    refused: integer('refused').notNull().default(0),
+    // Sự cố giao (ship báo về): sai địa chỉ/SĐT/không nghe máy… — hàng đợi gọi khách; không trừ DT.
+    shipIssue: integer('ship_issue').notNull().default(0),
     // Ngày dự kiến gửi (mốc 00:00 giờ Việt Nam). Có giá trị và đơn chưa gửi thì là «Gửi sau».
     shipOn: integer('ship_on'),
     shippingFee: integer('shipping_fee').notNull().default(0),
@@ -437,11 +441,15 @@ export const orders = sqliteTable(
     check('orders_priority_check', sql`${table.priority} in (0, 1)`),
     check('orders_compensation_check', sql`${table.compensation} in (0, 1)`),
     check('orders_lukewarm_check', sql`${table.lukewarm} in (0, 1)`),
+    check('orders_refused_check', sql`${table.refused} in (0, 1)`),
+    check('orders_ship_issue_check', sql`${table.shipIssue} in (0, 1)`),
     check('orders_shipping_fee_check', sql`${table.shippingFee} >= 0`),
     check('orders_shipping_cost_check', sql`${table.shippingCost} >= 0`),
     index('orders_priority_idx').on(table.priority, table.createdAt),
     index('orders_list_idx').on(table.priority, table.createdAt, table.id),
     index('orders_lukewarm_idx').on(table.lukewarm, table.createdAt),
+    index('orders_refused_idx').on(table.refused, table.shippedAt),
+    index('orders_ship_issue_idx').on(table.shipIssue, table.shippedAt),
     index('orders_fulfill_status_idx').on(table.fulfillStatus),
     index('orders_shipped_at_idx').on(table.shippedAt, table.id),
     index('orders_invoice_exported_at_idx').on(table.invoiceExportedAt, table.shippedAt, table.id),

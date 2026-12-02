@@ -91,11 +91,18 @@ describe('sanitizeTrackingPayload / productViewPayload', () => {
         { id: '<script>', quantity: 1 },
         { id: 'ok', quantity: 0 },
       ],
+      transactionId: 'VD20260302-0001',
     });
     expect(safe.amount).toBe(120001);
     expect(safe.currency).toBe('VND');
     expect(safe.contentName).toBe('Vòng dâu');
     expect(safe.contents).toEqual([{ id: 'vong-dau-tam', quantity: 2 }]);
+    expect(safe.transactionId).toBe('VD20260302-0001');
+  });
+
+  it('bỏ transactionId sai định dạng', () => {
+    expect(sanitizeTrackingPayload({ transactionId: 'hack";alert(1)' }).transactionId).toBeNull();
+    expect(sanitizeTrackingPayload({ transactionId: 'vd20260302-0001' }).transactionId).toBe('VD20260302-0001');
   });
 
   it('productViewPayload tạo payload chuẩn trang SP', () => {
@@ -196,8 +203,19 @@ describe('buildTrackingSnippets', () => {
       'purchase',
       { amount: 99000, currency: 'VND' },
     );
-    expect(snippets.headScripts.join('')).toContain(`gtag('event','purchase',{value:99000,currency:'VND'})`);
+    expect(snippets.headScripts.join('')).toContain(`gtag('event','purchase',{value:99000,currency:'VND'});`);
     expect(snippets.headScripts.join('')).toContain(`send_to':'AW-123456/xyz','value':99000,'currency':'VND'`);
+  });
+
+  it('Purchase kèm transaction_id cho GA4 và Google Ads', () => {
+    const snippets = buildTrackingSnippets(
+      make({ gaMeasurementId: 'G-ABC123', googleAdsId: 'AW-123456', googleAdsLabel: 'xyz' }),
+      'purchase',
+      { amount: 99000, currency: 'VND', transactionId: 'VD20260302-0042' },
+    );
+    const script = snippets.headScripts.join('');
+    expect(script).toContain(`gtag('event','purchase',{value:99000,currency:'VND','transaction_id':'VD20260302-0042'});`);
+    expect(script).toContain(`send_to':'AW-123456/xyz','value':99000,'currency':'VND','transaction_id':'VD20260302-0042'`);
   });
 
   it('Purchase không value thì không bắn GA4 purchase / Ads conversion', () => {

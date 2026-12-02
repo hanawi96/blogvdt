@@ -1,7 +1,6 @@
 ---
 import DataError from '../components/public/DataError.astro';
 import OrderForm from '../components/public/OrderForm.astro';
-import { listOrderCosts } from '../features/costs/order-costs';
 import { applyDiscount } from '../features/discounts/quote';
 import { priceDiscount } from '../features/discounts/discounts';
 import {
@@ -25,7 +24,7 @@ import {
 } from '../features/products/addons';
 import { listOrderCatalog } from '../features/products/public';
 import { getPublicSite } from '../features/settings/settings';
-import { baseCustomerShippingFee, resolveCustomerShippingFee, shipGroupOf } from '../features/shipping/customer-fee';
+import { loadCustomerShippingFee, resolveCustomerShippingFee, shipGroupOf } from '../features/shipping/customer-fee';
 import PublicLayout from '../layouts/PublicLayout.astro';
 import { createDb } from '../lib/db/client';
 import { getDbBinding, getSiteOrigin } from '../lib/cloudflare/env';
@@ -48,10 +47,10 @@ try {
   db = createDb(getDbBinding());
   site = await getPublicSite(db);
   if (site) {
-    const [orderCatalog, publicAddons, costs, offers, bundles] = await Promise.all([
+    const [orderCatalog, publicAddons, fee, offers, bundles] = await Promise.all([
       listOrderCatalog(db),
       listPublicAddons(db),
-      listOrderCosts(db),
+      loadCustomerShippingFee(db),
       listActiveComboOffersByProductId(db),
       listActiveAddonBundleOffers(db),
     ]);
@@ -59,7 +58,7 @@ try {
     addons = publicAddons;
     comboOffers = offers;
     addonOffers = bundles;
-    shipBaseFee = baseCustomerShippingFee(costs);
+    shipBaseFee = fee;
   }
 } catch (error) {
   failed = true;
