@@ -3284,11 +3284,27 @@
   async function createOrUpdateOrder(draft) {
     if (!draft.csrf && bootstrap?.csrf) draft.csrf = bootstrap.csrf;
     const editing = isEditing();
-    const result = editing
+    let result = editing
       ? await send('vdt-pos-order-update', { orderId: editingOrderId, payload: draft })
       : await send('vdt-pos-create', { payload: draft });
     if (result?.error === 'auth' || (!result?.ok && result?.error === 'auth')) {
       return { ok: false, auth: true };
+    }
+    // Cảnh báo trùng đơn còn mở (cùng SĐT + giỏ) — xác nhận mới tạo.
+    if (!editing && result?.needConfirm) {
+      const code = typeof result.match?.code === 'string' ? result.match.code : '';
+      const message =
+        result.error ||
+        (code
+          ? `Khách này còn đơn chưa gửi giống hệt (${code}). Vẫn tạo thêm?`
+          : 'Phát hiện đơn trùng còn chưa gửi. Vẫn tạo thêm?');
+      if (!window.confirm(message)) {
+        return { ok: false, result: { ok: false, error: 'Đã hủy tạo đơn trùng.' } };
+      }
+      result = await send('vdt-pos-create', { payload: { ...draft, confirmDuplicate: true } });
+      if (result?.error === 'auth' || (!result?.ok && result?.error === 'auth')) {
+        return { ok: false, auth: true };
+      }
     }
     if (!result?.ok || typeof result.id !== 'number') {
       return { ok: false, result };

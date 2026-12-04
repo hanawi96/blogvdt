@@ -44,6 +44,8 @@ interface Props {
   quickPaste?: boolean;
   /** Tìm nhanh / chọn tay địa chỉ 3 cấp cũ → map 2 cấp (POS hoặc trang thêm đơn). */
   legacyAddress?: boolean;
+  /** Đã cảnh báo trùng — lần submit này gửi confirmDuplicate=1. */
+  confirmDuplicate?: boolean;
 }
 
 const {
@@ -66,6 +68,7 @@ const {
   lookupUrl = '',
   quickPaste = false,
   legacyAddress = false,
+  confirmDuplicate = false,
 } = Astro.props;
 
 const showLegacy = pos || legacyAddress;
@@ -82,6 +85,7 @@ const showLegacy = pos || legacyAddress;
   novalidate={pos ? true : undefined}
 >
   <input type="hidden" name="csrf" value={csrfToken} />
+  {confirmDuplicate ? <input type="hidden" name="confirmDuplicate" value="1" /> : null}
   <section class="od-card staff-order-customer">
     <h2>Khách hàng</h2>
     {
@@ -1761,14 +1765,58 @@ const showLegacy = pos || legacyAddress;
                   formError?: string;
                   lineError?: string;
                   flagError?: string;
+                  needConfirm?: boolean;
+                  error?: string;
+                  match?: { id?: number; code?: string };
                   errors?: Record<string, string>;
                 }
               | null;
+            if (data?.needConfirm) {
+              const code = typeof data.match?.code === 'string' ? data.match.code : '';
+              const message =
+                data.error ||
+                (code
+                  ? `Khách này còn đơn chưa gửi giống hệt (${code}). Vẫn tạo thêm?`
+                  : 'Phát hiện đơn trùng còn chưa gửi. Vẫn tạo thêm?');
+              if (!window.confirm(message)) return;
+              const body = new FormData(form);
+              body.set('confirmDuplicate', '1');
+              const retry = await fetch(form.action || window.location.href, {
+                method: 'POST',
+                body,
+                credentials: 'same-origin',
+                headers: {
+                  accept: 'application/json',
+                  'x-requested-with': 'fetch',
+                },
+              });
+              const retryData = (await retry.json().catch(() => null)) as typeof data;
+              if (!retry.ok || !retryData?.ok || typeof retryData.id !== 'number') {
+                showPosFormError(
+                  form,
+                  retryData?.formError ||
+                    retryData?.error ||
+                    retryData?.flagError ||
+                    retryData?.lineError ||
+                    'Không tạo được đơn. Thử lại.',
+                );
+                return;
+              }
+              showPosSaved({
+                id: retryData.id,
+                code: typeof retryData.code === 'string' ? retryData.code : '',
+                total: typeof retryData.total === 'string' ? retryData.total : '',
+                url: typeof retryData.url === 'string' ? retryData.url : `/admin/orders/${retryData.id}`,
+              });
+              resetPosAfterCreate(form);
+              return;
+            }
             if (!response.ok || !data?.ok || typeof data.id !== 'number') {
               const message =
                 data?.formError ||
                 data?.flagError ||
                 data?.lineError ||
+                data?.error ||
                 (data?.errors && Object.values(data.errors)[0]) ||
                 'Không tạo được đơn. Thử lại.';
               if (data?.lineError) {

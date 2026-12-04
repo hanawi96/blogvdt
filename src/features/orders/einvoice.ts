@@ -32,7 +32,12 @@ function invoiceSearchWhere(query: string) {
   const term = orderSearchTerm(query);
   if (term.phone) {
     const exact = normalizePhone(term.phone);
-    return exact ? eq(orders.phone, exact) : like(orders.phone, `${term.phone}%`);
+    // Cùng quy ước trang đơn: phone trên đơn HOẶC hồ sơ khách gắn đơn.
+    if (!exact) return like(orders.phone, `${term.phone}%`);
+    return or(
+      eq(orders.phone, exact),
+      sql`${orders.customerId} in (select c.id from customers as c where c.phone = ${exact})`,
+    );
   }
   if (!term.text) return undefined;
   const code = term.text.toUpperCase();

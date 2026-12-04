@@ -44,6 +44,7 @@ type Props = {
   from: string;
   to: string;
   tag?: string;
+  dup?: boolean;
   sort?: string;
   pageHref: (page: number) => string;
   nextPanelHref?: string;
@@ -63,6 +64,7 @@ const {
   from,
   to,
   tag = '',
+  dup = false,
   sort = 'oldest',
   pageHref,
   nextPanelHref = '',
@@ -108,6 +110,7 @@ const canToggleSort = status !== 'shipped';
     <input type="hidden" name="from" value={from} />
     <input type="hidden" name="to" value={to} />
     <input type="hidden" name="tag" value={tag} />
+    <input type="hidden" name="dup" value={dup ? '1' : ''} />
     <input type="hidden" name="page" value={String(result.page)} />
     <span class="order-bulk-count" aria-live="polite" data-bulk-count>
       <span class="order-bulk-check" aria-hidden="true">✓</span>
@@ -187,6 +190,38 @@ const canToggleSort = status !== 'shipped';
           </button>
         ))}
       </div>
+      {theTenTags.length > 0 ? (
+        <script is:inline>
+          (function () {
+            var KEY = 'admin-orders-the-ten-copied';
+            var root = document.currentScript && document.currentScript.closest('[data-order-day-select]');
+            if (!root) return;
+            try {
+              var raw = localStorage.getItem(KEY);
+              var list = raw ? JSON.parse(raw) : [];
+              var set = Object.create(null);
+              if (Array.isArray(list)) {
+                for (var i = 0; i < list.length; i++) {
+                  if (typeof list[i] === 'string' && list[i]) set[list[i]] = 1;
+                }
+              }
+              var chips = root.querySelectorAll('[data-tag-note-copy]');
+              for (var j = 0; j < chips.length; j++) {
+                var chip = chips[j];
+                var orderId = (chip.getAttribute('data-order-id') || '').trim();
+                var text = (chip.getAttribute('data-text') || '').trim();
+                if (!text) continue;
+                var key = orderId ? orderId + '\0' + text : text;
+                if (!set[key]) continue;
+                chip.setAttribute('data-copied', '1');
+                chip.setAttribute('title', 'Đã copy');
+                chip.disabled = true;
+              }
+            } catch (e) {}
+            root.setAttribute('data-tag-hydrated', '1');
+          })();
+        </script>
+      ) : null}
     </div>
   ) : null}
   {result.rows.length === 0 ? (

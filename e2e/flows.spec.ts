@@ -142,7 +142,7 @@ test('đặt hàng và xử lý đơn', async ({ page }) => {
   await page.getByRole('button', { name: 'Gửi đơn' }).click();
   await expect(page).toHaveURL(/\/dat-hang\/thanh-cong\?ma=VD\d{8}-\d{4}$/);
   expect(page.url()).not.toContain(ORDER_PHONE);
-  await expect(page.locator('#noi-dung h1')).toHaveText('Cảm ơn mẹ đã đặt hàng');
+  await expect(page.locator('#noi-dung h1')).toHaveText('Cảm ơn bạn nhiều!');
   const code = new URL(page.url()).searchParams.get('ma') ?? '';
 
   await login(page);

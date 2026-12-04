@@ -2493,6 +2493,254 @@
     gap: 0.75rem 1rem;
   }
 
+  .done {
+    flex: 1 0 auto;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    padding: clamp(1.15rem, 3.4vw, 2.6rem) clamp(0.8rem, 3vw, 1.5rem) clamp(1.5rem, 4vw, 3rem);
+    background:
+      radial-gradient(ellipse 55% 42% at 18% 12%, color-mix(in oklab, var(--color-primary) 16%, transparent), transparent 70%),
+      radial-gradient(ellipse 40% 36% at 92% 78%, color-mix(in oklab, var(--color-accent) 14%, transparent), transparent 72%);
+  }
+  .done-sheet {
+    position: relative;
+    display: grid;
+    width: min(100%, 27rem);
+    justify-items: center;
+  }
+  .done-sheet::before {
+    content: '';
+    position: absolute;
+    z-index: 0;
+    top: -0.35rem;
+    left: 50%;
+    width: 11.5rem;
+    height: 11.5rem;
+    border: 1px solid color-mix(in oklab, var(--color-primary) 32%, transparent);
+    border-radius: 999px;
+    transform: translateX(-58%);
+    pointer-events: none;
+  }
+  .done-photo {
+    position: relative;
+    z-index: 1;
+    width: min(74%, 15.5rem);
+    margin: 0 0 -1.65rem;
+    aspect-ratio: 4 / 4.7;
+    overflow: hidden;
+    border-radius: 58% 42% 46% 54% / 44% 56% 40% 60%;
+    outline: 1px solid color-mix(in oklab, var(--color-primary) 34%, transparent);
+    outline-offset: 0.4rem;
+    background: var(--color-sand);
+  }
+  .done-photo img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 48% 18%;
+  }
+  .done-mark {
+    position: absolute;
+    right: 0.7rem;
+    bottom: 0.75rem;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 2.15rem;
+    height: 2.15rem;
+    border: 2px solid color-mix(in oklab, var(--color-canvas) 80%, var(--color-primary));
+    border-radius: 999px;
+    background: var(--color-surface);
+    color: var(--color-primary-strong);
+  }
+  .done-body {
+    position: relative;
+    z-index: 0;
+    display: grid;
+    gap: 0.8rem;
+    width: 100%;
+    padding: 2.55rem 1.15rem 1.2rem;
+    border-radius: 2.6rem 1.15rem 2.4rem 1.35rem;
+    background:
+      linear-gradient(165deg, color-mix(in oklab, var(--color-surface) 94%, var(--color-sand)), color-mix(in oklab, var(--color-sand) 55%, var(--color-surface)) 140%);
+  }
+  .done-kicker {
+    margin: 0;
+    color: var(--color-primary-strong);
+    font-family: var(--font-serif);
+    font-size: 1.02rem;
+    font-style: italic;
+    font-weight: 500;
+  }
+  .done-body h1 {
+    margin: -0.15rem 0 0;
+    color: var(--color-heading);
+    font-family: var(--font-serif);
+    font-size: clamp(2rem, 8vw, 2.55rem);
+    font-style: italic;
+    font-weight: 500;
+    line-height: 1.05;
+    text-wrap: balance;
+  }
+  .done-body h1::after {
+    content: '';
+    display: block;
+    width: 3.4rem;
+    height: 0.28rem;
+    margin-top: 0.55rem;
+    border-radius: 999px 999px 999px 0.2rem;
+    background: color-mix(in oklab, var(--color-accent) 72%, var(--color-primary));
+  }
+  .done-lead,
+  .done-note p {
+    margin: 0;
+    color: var(--color-ink);
+    font-size: 0.95rem;
+    line-height: 1.65;
+  }
+  .done-phone {
+    color: var(--color-accent-strong);
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .done-phone:hover {
+    text-decoration: underline;
+  }
+  .done-phone:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+    border-radius: 0.2rem;
+  }
+  .done-note {
+    display: grid;
+    gap: 0.7rem;
+    padding: 0.95rem 1rem 1rem 1.05rem;
+    border-radius: 1.55rem 0.45rem 1.45rem 0.7rem;
+    background: color-mix(in oklab, var(--color-sand) 78%, var(--color-surface));
+  }
+  .done-meta {
+    display: grid;
+    margin: 0;
+    overflow: hidden;
+    border-radius: 0;
+    background: transparent;
+  }
+  .done-meta > div {
+    display: grid;
+    gap: 0.15rem;
+    padding: 0.72rem 0.9rem;
+  }
+  .done-meta > div + div {
+    border-top: 1px dashed color-mix(in oklab, var(--color-primary) 35%, var(--color-line));
+  }
+  .done-meta > div:first-child {
+    border-top: 1px dashed color-mix(in oklab, var(--color-primary) 35%, var(--color-line));
+  }
+  .done-meta dt {
+    margin: 0;
+    color: var(--color-muted);
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+  .done-meta dd {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin: 0;
+    color: var(--color-ink);
+    font-size: 0.95rem;
+    font-weight: 700;
+  }
+  .done-meta strong {
+    font-family: var(--font-serif);
+    font-size: 1.12rem;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
+  .done-copy {
+    flex: 0 0 auto;
+    padding: 0.2rem 0.65rem;
+    border: 1px solid var(--color-line);
+    border-radius: 999px;
+    background: var(--color-canvas);
+    color: var(--color-primary-strong);
+    font-size: 0.75rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .done-copy[hidden] {
+    display: none;
+  }
+  .done-copy:hover {
+    border-color: var(--color-primary);
+  }
+  .done-copy:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+  .done-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.55rem;
+  }
+  .done-actions .btn {
+    min-height: 2.85rem;
+    border-radius: 999px;
+    text-decoration: none;
+  }
+  @media (min-width: 48rem) {
+    .done-sheet {
+      width: min(100%, 54rem);
+      grid-template-columns: 16.25rem minmax(0, 1fr);
+      align-items: center;
+      justify-items: stretch;
+    }
+    .done-sheet::before {
+      top: 50%;
+      left: 1.1rem;
+      width: 20rem;
+      height: 20rem;
+      transform: translateY(-52%);
+    }
+    .done-photo {
+      width: 18.75rem;
+      margin: 0;
+      aspect-ratio: 4 / 4.85;
+      justify-self: start;
+    }
+    .done-body {
+      align-content: center;
+      gap: 0.85rem;
+      padding: 1.85rem 2rem 1.65rem 3.35rem;
+      border-radius: 1.4rem 4.6rem 1.8rem 3.4rem;
+    }
+    .done-body h1 {
+      font-size: 2.7rem;
+    }
+    .done-meta > div {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+    .done-meta dd {
+      justify-content: flex-end;
+    }
+  }
+  @media (max-width: 22.5rem) {
+    .done-body {
+      padding-inline: 0.9rem;
+    }
+    .done-actions {
+      grid-template-columns: 1fr;
+    }
+  }
+
   /* Mobile/max-width overrides — giữ cuối để thắng cascade desktop. */
 @media (max-width: 39.99rem) {
     .catalog-toolbar {

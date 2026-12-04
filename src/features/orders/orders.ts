@@ -190,6 +190,7 @@ export function orderAdminQuery(input: {
   from?: string;
   to?: string;
   tag?: string;
+  dup?: string | boolean;
   sort?: string;
   page?: number;
   notice?: string;
@@ -203,6 +204,10 @@ export function orderAdminQuery(input: {
   const from = dayParam(input.from);
   const to = dayParam(input.to);
   const tag = orderListTag(input.tag);
+  const dup =
+    input.dup === true || input.dup === '1' || input.dup === 'true'
+      ? true
+      : orderListDupPhones(typeof input.dup === 'string' ? input.dup : undefined);
   const sort = orderListSort(input.sort);
   const page = input.page && Number.isInteger(input.page) && input.page > 1 ? input.page : 0;
   const notice = (input.notice ?? '').trim();
@@ -215,6 +220,7 @@ export function orderAdminQuery(input: {
   if (from) params.set('from', from);
   if (to) params.set('to', to);
   if (tag) params.set('tag', tag);
+  if (dup) params.set('dup', '1');
   if (sort === 'newest') params.set('sort', 'newest');
   if (page) params.set('page', String(page));
   if (notice) params.set('notice', notice);
@@ -232,6 +238,7 @@ export function orderPanelQuery(input: {
   from?: string;
   to?: string;
   tag?: string;
+  dup?: string | boolean;
   sort?: string;
   page?: number;
 }): string {
@@ -285,9 +292,16 @@ export type OrderListFilters = {
   start: number | null;
   end: number | null;
   tag?: OrderListTag;
+  /** Chỉ đơn chưa gửi có SĐT xuất hiện ≥2 lần. */
+  dupPhones?: boolean;
   /** Hướng theo ngày đặt; không áp cho tab «Đã gửi hàng» (luôn theo ngày gửi mới nhất). */
   sort?: OrderSort;
 };
+
+/** `dup=1` trên URL list đơn. */
+export function orderListDupPhones(value: string | null | undefined): boolean {
+  return value === '1' || value === 'true';
+}
 
 export type OrderDayBucket = {
   day: string;
@@ -305,13 +319,25 @@ const ORDER_DAY_SCAN_MAX = 500;
 /** Mã đơn dạng VD20261119-0001 — khớp exact để dùng unique index. */
 const ORDER_CODE_SEARCH_RE = /^VD\d{8}-\d{4}$/i;
 
+/**
+ * Khớp SĐT theo cùng quy ước extension lookup:
+ * `orders.phone` HOẶC đơn gắn `customerId` có `customers.phone` trùng.
+ */
+function orderMatchesPhone(phoneDigits: string) {
+  const exact = normalizePhone(phoneDigits);
+  if (!exact) return like(orders.phone, `${phoneDigits}%`);
+  return or(
+    eq(orders.phone, exact),
+    sql`${orders.customerId} in (select c.id from customers as c where c.phone = ${exact})`,
+  );
+}
+
 function orderListWhere(filters: OrderListFilters) {
   const term = orderSearchTerm(filters.query);
   const shared = [];
   if (term.phone) {
-    // SĐT chuẩn → eq (index); chuỗi số chưa đủ → prefix LIKE (vẫn dùng được index, tránh %…%).
-    const exact = normalizePhone(term.phone);
-    shared.push(exact ? eq(orders.phone, exact) : like(orders.phone, `${term.phone}%`));
+    // SĐT chuẩn → eq + hồ sơ khách; chuỗi số chưa đủ → prefix LIKE (index-friendly).
+    shared.push(orderMatchesPhone(term.phone));
   } else if (term.text) {
     const code = term.text.toUpperCase();
     if (ORDER_CODE_SEARCH_RE.test(code)) {
@@ -344,6 +370,23 @@ function orderListWhere(filters: OrderListFilters) {
   if (filters.payment) shared.push(eq(orders.paymentMethod, filters.payment));
   if (filters.tag === ORDER_TAG_THE_TEN) {
     shared.push(orderTheTenMatchSql());
+  }
+  if (filters.dupPhones) {
+    // SĐT có ≥2 đơn trong hàng đợi «Chưa gửi hàng» (cùng quy ước status=unshipped).
+    const todayStartDup = vnTodayStartMs();
+    shared.push(sql`${orders.phone} in (
+      select o_dup.phone from orders as o_dup
+      where (
+        o_dup.fulfill_status = 'reship'
+        or (
+          o_dup.status not in ('shipped', 'completed', 'cancelled')
+          and (o_dup.fulfill_status is null or o_dup.fulfill_status = 'unshipped')
+          and (o_dup.ship_on is null or o_dup.ship_on <= ${todayStartDup})
+        )
+      )
+      group by o_dup.phone
+      having count(*) >= 2
+    )`);
   }
   const conditions = [...shared];
   const openShip = notInArray(orders.status, ['shipped', 'completed', 'cancelled']);
@@ -670,6 +713,21 @@ export async function openLukewarmCount(db: AppDb): Promise<number> {
     payment: '',
     start: null,
     end: null,
+  });
+  const rows = await db.select({ value: count() }).from(orders).where(where);
+  return rows[0]?.value ?? 0;
+}
+
+/** Số đơn chưa gửi có SĐT trùng (≥2 đơn cùng SĐT) — cảnh báo có thể nhập trùng. */
+export async function openDuplicatePhoneOrderCount(db: AppDb): Promise<number> {
+  const where = orderListWhere({
+    query: '',
+    status: 'unshipped',
+    source: '',
+    payment: '',
+    start: null,
+    end: null,
+    dupPhones: true,
   });
   const rows = await db.select({ value: count() }).from(orders).where(where);
   return rows[0]?.value ?? 0;
@@ -1521,13 +1579,119 @@ async function releaseDiscountSlot(db: AppDb, id: number | null, now: number): P
   if (id !== null) await releaseDiscount(db, id, now);
 }
 
-// Đơn nhân viên tạo (Zalo, Facebook...): không khóa theo IP và không chặn đơn giống nhau, vì xưởng nhập nhiều đơn liên tiếp.
+/** Vân tay đơn nhân viên: tổng tiền + dòng SP (id/tên, option, SL, đơn giá) — bắt trùng giống hệt. */
+export function staffOrderFingerprint(input: {
+  totalPrice: number;
+  lines: ReadonlyArray<{
+    productId: number | null;
+    productName: string;
+    quantity: number;
+    optionLabel: string | null;
+    unitPrice: number;
+  }>;
+}): string {
+  const body = input.lines
+    .map((line) =>
+      [
+        line.productId ?? 0,
+        line.productName.trim().toLowerCase(),
+        (line.optionLabel ?? '').trim().toLowerCase(),
+        line.quantity,
+        line.unitPrice,
+      ].join('\t'),
+    )
+    .sort()
+    .join('\n');
+  return `${input.totalPrice}\n${body}`;
+}
+
+/** Đơn còn mở (có thể gửi): chưa hủy/hoàn thành/đã gửi, không từ chối nhận. */
+function openStaffOrderWhere() {
+  return and(
+    notInArray(orders.status, ['shipped', 'completed', 'cancelled']),
+    eq(orders.refused, 0),
+    eq(orders.compensation, 0),
+    or(isNull(orders.fulfillStatus), eq(orders.fulfillStatus, 'unshipped'), eq(orders.fulfillStatus, 'reship')),
+  );
+}
+
+/** Tìm đơn chưa gửi cùng SĐT + cùng vân tay giỏ (để cảnh báo trước khi lưu). */
+export async function findOpenStaffDuplicate(
+  db: AppDb,
+  phone: string,
+  fingerprint: string,
+): Promise<{ id: number; code: string } | null> {
+  const normalized = normalizePhone(phone) ?? phone.trim();
+  if (!normalized) return null;
+  const candidates = await db
+    .select({
+      id: orders.id,
+      code: orders.code,
+      totalPrice: orders.totalPrice,
+      productId: orders.productId,
+      productName: orders.productName,
+      quantity: orders.quantity,
+      optionLabel: orders.optionLabel,
+      unitPrice: orders.unitPrice,
+    })
+    .from(orders)
+    .where(and(orderMatchesPhone(normalized), openStaffOrderWhere()))
+    .orderBy(desc(orders.createdAt), desc(orders.id))
+    .limit(30);
+  if (candidates.length === 0) return null;
+  const ids = candidates.map((row) => row.id);
+  const itemRows = await db
+    .select({
+      orderId: orderItems.orderId,
+      productId: orderItems.productId,
+      productName: orderItems.productName,
+      quantity: orderItems.quantity,
+      optionLabel: orderItems.optionLabel,
+      unitPrice: orderItems.unitPrice,
+    })
+    .from(orderItems)
+    .where(inArray(orderItems.orderId, ids))
+    .orderBy(asc(orderItems.sortOrder), asc(orderItems.id));
+  const linesByOrder = new Map<number, typeof itemRows>();
+  for (const row of itemRows) {
+    const list = linesByOrder.get(row.orderId) ?? [];
+    list.push(row);
+    linesByOrder.set(row.orderId, list);
+  }
+  for (const candidate of candidates) {
+    const lines = linesByOrder.get(candidate.id);
+    const fpLines =
+      lines && lines.length > 0
+        ? lines
+        : [
+            {
+              productId: candidate.productId,
+              productName: candidate.productName,
+              quantity: candidate.quantity,
+              optionLabel: candidate.optionLabel,
+              unitPrice: candidate.unitPrice,
+            },
+          ];
+    if (staffOrderFingerprint({ totalPrice: candidate.totalPrice, lines: fpLines }) === fingerprint) {
+      return { id: candidate.id, code: candidate.code };
+    }
+  }
+  return null;
+}
+
+export type CreateStaffOrderResult =
+  | { ok: true; id: number }
+  | { ok: false; error: string; needConfirm?: false }
+  | { ok: false; error: string; needConfirm: true; match: { id: number; code: string } };
+
+// Đơn nhân viên: cảnh báo trùng SĐT+giỏ còn mở; xác nhận mới lưu (confirmDuplicate).
 export async function createStaffOrder(
   db: AppDb,
   draft: StaffOrderDraft,
   staffUserId: number,
   now = Date.now(),
-): Promise<{ ok: true; id: number } | { ok: false; error: string }> {
+  opts?: { confirmDuplicate?: boolean },
+): Promise<CreateStaffOrderResult> {
   if (draft.lines.length < 1) return { ok: false, error: 'Thêm ít nhất một sản phẩm.' };
   const columns = staffOrderColumns(draft.lines);
   const flags = draft.flags;
@@ -1553,6 +1717,21 @@ export async function createStaffOrder(
   const depositError = validateOrderDeposit(flags.payState, flags.depositAmount, collected.totalPrice);
   if (depositError) return { ok: false, error: depositError };
   const depositAmount = flags.payState === 'deposit' ? flags.depositAmount : 0;
+
+  // Gửi bù không chặn trùng. Còn lại: cùng SĐT + cùng giỏ còn mở → cần xác nhận.
+  if (!flags.compensation && !opts?.confirmDuplicate) {
+    const fingerprint = staffOrderFingerprint({ totalPrice: collected.totalPrice, lines: draft.lines });
+    const match = await findOpenStaffDuplicate(db, draft.phone, fingerprint);
+    if (match) {
+      return {
+        ok: false,
+        needConfirm: true,
+        match,
+        error: `Khách này còn đơn chưa gửi giống hệt (${match.code}). Xác nhận nếu vẫn muốn tạo thêm.`,
+      };
+    }
+  }
+
   const slot = await takeDiscountSlot(db, collected.discountCode, now);
   if (!slot.ok) return slot;
   const discountCode = collected.discountCode;

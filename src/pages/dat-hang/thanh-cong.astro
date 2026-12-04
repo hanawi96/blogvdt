@@ -6,8 +6,10 @@ import { orderTrackingByCode } from '../../features/orders/orders';
 import PublicLayout from '../../layouts/PublicLayout.astro';
 import { createDb } from '../../lib/db/client';
 import { getDbBinding } from '../../lib/cloudflare/env';
+import { formatVnd } from '../../lib/money';
 import { routes } from '../../lib/routes';
 
+const FALLBACK_PHONE = '0972483892';
 const code = Astro.url.searchParams.get('ma') ?? '';
 const shown = /^VD\d{8}-\d{4}$/.test(code) ? code : '';
 
@@ -37,6 +39,16 @@ try {
 Astro.response.status = site ? 200 : 503;
 Astro.response.headers.set('Cache-Control', 'no-store');
 Astro.response.headers.set('X-Robots-Tag', 'noindex');
+
+const phoneDigits = (site?.phone || FALLBACK_PHONE).replace(/[^\d+]/g, '') || FALLBACK_PHONE;
+const localDigits = phoneDigits.replace(/^\+84/, '0');
+const phoneLabel =
+  localDigits.length === 10
+    ? `${localDigits.slice(0, 4)}.${localDigits.slice(4, 7)}.${localDigits.slice(7)}`
+    : site?.phone || '0972.483.892';
+const zaloHref = site?.zaloUrl || `https://zalo.me/${localDigits}`;
+const totalLabel = purchasePayload ? formatVnd(purchasePayload.amount) : '';
+const heroImage = '/Images/dat-hang-thanh-cong.jpg';
 ---
 
 <PublicLayout
@@ -46,6 +58,7 @@ Astro.response.headers.set('X-Robots-Tag', 'noindex');
   siteName={site?.siteName}
   faviconUrl={site?.faviconUrl || '/favicon.svg'}
   chrome={site}
+  preloadImage={site ? heroImage : null}
   tracking={site?.tracking ?? EMPTY_TRACKING}
   trackEvent={purchasePayload ? 'purchase' : null}
   trackPayload={purchasePayload}
@@ -54,61 +67,72 @@ Astro.response.headers.set('X-Robots-Tag', 'noindex');
     !site ? (
       <DataError failed={failed} />
     ) : (
-      <main class="done-page">
-        <section class="done-hero" aria-labelledby="done-title">
-          <span class="done-icon" aria-hidden="true">
-            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M5 12.5l4.5 4.5L19 7.5" />
-            </svg>
-          </span>
-          <h1 id="done-title">Cảm ơn mẹ đã đặt hàng</h1>
-          <p class="done-lead">Đơn của mẹ đã được ghi nhận. Xưởng sẽ gọi cho mẹ sớm để xác nhận nhé.</p>
-          {
-            shown && (
-              <div class="done-code">
-                <span>Mã đơn của mẹ</span>
-                <strong data-done-code>{shown}</strong>
-                <button class="done-copy" type="button" data-done-copy hidden>Sao chép mã</button>
-              </div>
-            )
-          }
-        </section>
-
-        <section class="done-card" aria-labelledby="done-steps-title">
-          <h2 id="done-steps-title">Tiếp theo sẽ như thế nào?</h2>
-          <ol class="done-steps">
-            <li>
-              <strong>Xưởng gọi xác nhận</strong>
-              <span>Xưởng gọi vào số điện thoại mẹ đã gửi để xác nhận đơn, cân nặng của bé và địa chỉ nhận hàng.</span>
-            </li>
-            <li>
-              <strong>Làm vòng cho bé</strong>
-              <span>Vòng được làm thủ công theo thông tin mẹ đã chọn.</span>
-            </li>
-            <li>
-              <strong>Giao hàng và thanh toán</strong>
-              <span>Mẹ chưa cần thanh toán trên website. Xưởng sẽ báo thời gian giao và cách thanh toán khi gọi xác nhận.</span>
-            </li>
-          </ol>
-          <p class="done-tip">Mẹ nhớ để ý điện thoại giúp xưởng nhé. Cần hỏi gì, mẹ cứ gửi kèm mã đơn.</p>
-        </section>
-
-        {
-          (site.phone || site.zaloUrl) && (
-            <section class="done-card" aria-labelledby="done-help-title">
-              <h2 id="done-help-title">Cần hỗ trợ ngay?</h2>
-              <div class="done-help">
-                {site.phone && <a class="btn" href={`tel:${site.phone.replace(/[^\d+]/g, '')}`}>Gọi {site.phone}</a>}
-                {site.zaloUrl && <a class="btn" href={site.zaloUrl} target="_blank" rel="noopener noreferrer">Nhắn Zalo</a>}
-              </div>
-            </section>
-          )
-        }
-
-        <div class="done-actions">
-          <a class="btn btn-primary" href={routes.catalog}>Xem thêm mẫu vòng</a>
-          <a class="btn" href={routes.home}>Về trang chủ</a>
-        </div>
+      <main class="done">
+        <article class="done-sheet">
+          <figure class="done-photo">
+            <img
+              src={heroImage}
+              alt="Người làm vòng dâu tằm ôm bó cành dâu giữa vườn"
+              width="1024"
+              height="1024"
+              fetchpriority="high"
+              decoding="async"
+            />
+            <span class="done-mark" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 12.5l4.5 4.5L19 7.5" />
+              </svg>
+            </span>
+          </figure>
+          <div class="done-body">
+            <p class="done-kicker">Đơn đã được ghi nhận</p>
+            <h1 id="done-title">Cảm ơn bạn nhiều!</h1>
+            <p class="done-lead">
+              Mình sẽ liên hệ với bạn bằng số điện thoại{' '}
+              <a class="done-phone" href={`tel:${phoneDigits}`}>{phoneLabel}</a>{' '}
+              trong thời gian sớm nhất để xác nhận đơn hàng ạ.
+            </p>
+            <div class="done-note">
+              <p>
+                Do vòng em sẽ làm thủ công theo cân nặng của từng bé, nên khi các mẹ đặt hàng em mới bắt đầu làm, do vậy thời gian nhận hàng sẽ hơi lâu hơn 1 xíu là khoảng 4 đến 6 ngày ạ.
+              </p>
+              <p>
+                Mẹ nào cần gấp có thể nhắn em qua{' '}
+                <a class="done-phone" href={zaloHref} target="_blank" rel="noopener noreferrer">Zalo: {phoneLabel}</a>{' '}
+                nha.
+              </p>
+            </div>
+            {
+              (shown || totalLabel) && (
+                <dl class="done-meta">
+                  {
+                    shown && (
+                      <div>
+                        <dt>Mã đơn hàng</dt>
+                        <dd>
+                          <strong data-done-code>{shown}</strong>
+                          <button class="done-copy" type="button" data-done-copy hidden>Sao chép</button>
+                        </dd>
+                      </div>
+                    )
+                  }
+                  {
+                    totalLabel && (
+                      <div>
+                        <dt>Tổng tiền</dt>
+                        <dd>{totalLabel}</dd>
+                      </div>
+                    )
+                  }
+                </dl>
+              )
+            }
+            <div class="done-actions">
+              <a class="btn btn-primary" href={routes.catalog}>Xem mẫu vòng</a>
+              <a class="btn" href={routes.home}>Về trang chủ</a>
+            </div>
+          </div>
+        </article>
       </main>
     )
   }
@@ -123,7 +147,7 @@ Astro.response.headers.set('X-Robots-Tag', 'noindex');
         await navigator.clipboard.writeText(code.textContent ?? '');
         copy.textContent = 'Đã sao chép';
         window.setTimeout(() => {
-          copy.textContent = 'Sao chép mã';
+          copy.textContent = 'Sao chép';
         }, 1500);
       } catch {
         // Trình duyệt chặn clipboard: mẹ vẫn chọn và chép mã thủ công được.

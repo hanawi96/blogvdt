@@ -53,8 +53,8 @@ let chatSwitchAt = 0;
 let lookupRequestSeq = 0;
 /**
  * Sau tạo/sửa đơn: giữ card + lookup theo SĐT trong cửa sổ ngắn.
- * Tránh MutationObserver (Pancake mất .selected / Zalo đổi id) xóa card hoặc hủy request.
- * @type {{ phone: string, until: number } | null}
+ * Chỉ chống nhấp nháy DOM / đổi id cùng hội thoại — không chặn đổi chat thật.
+ * @type {{ phone: string, chatId: string, nameKey: string, until: number } | null}
  */
 let orderCardPin = null;
 /** Cửa sổ pin card sau tạo/sửa đơn (ms). */
@@ -3065,10 +3065,39 @@ function orderCardPinActive(phone = '') {
   return true;
 }
 
-function pinOrderCard(phone) {
+function pinOrderCard(phone, chatId = '', nameKey = '') {
   const normalized = normalizePhone(phone) || String(phone || '').trim();
   if (!normalized) return;
-  orderCardPin = { phone: normalized, until: Date.now() + ORDER_CARD_PIN_MS };
+  orderCardPin = {
+    phone: normalized,
+    chatId: String(chatId || '').trim(),
+    nameKey: String(nameKey || '').trim(),
+    until: Date.now() + ORDER_CARD_PIN_MS,
+  };
+}
+
+/**
+ * Pin chỉ giữ khi DOM nháy cùng hội thoại (mất selected / Zalo nâng id), không khi đổi khách.
+ * @param {string} nextConvId
+ */
+function pinAllowsSoftChatChange(nextConvId) {
+  if (!orderCardPinActive()) return false;
+  const nextId = String(nextConvId || '').trim();
+  // Mất selected tạm thời — vẫn cùng phiên tạo đơn.
+  if (!nextId) return true;
+  const pinnedId = String(orderCardPin?.chatId || '').trim();
+  if (pinnedId && nextId === pinnedId) return true;
+  // Zalo: zalo:tên ↔ anim-data-id cùng người (cùng nameKey).
+  if (isZalo() && pinnedId) {
+    const pinnedName = String(orderCardPin?.nameKey || '').trim();
+    const liveName = readZaloNameChatId();
+    if (pinnedName && liveName && liveName === pinnedName) {
+      const pinnedStable = isStableZaloChatId(pinnedId);
+      const nextStable = isStableZaloChatId(nextId);
+      if (pinnedStable !== nextStable) return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -3175,18 +3204,19 @@ function syncFromPage() {
   const convId = selectedConversationId();
   const name = readChatName();
   const openedNewChat = Boolean(convId && convId !== lastConvId);
-  const pinActive = orderCardPinActive();
+  const softPinChat = openedNewChat && pinAllowsSoftChatChange(convId);
 
-  // Đổi chat trước khi đọc SĐT — cắt đơn active + bật grace (không tin bubble DOM cũ).
-  // Trong cửa sổ pin sau tạo đơn: chỉ cập nhật convId (Zalo đổi g… / Pancake nháy), không hủy card/lookup.
+  // Đổi chat: cắt card + grace SĐT. Pin chỉ soft khi cùng hội thoại (DOM nháy / Zalo đổi id).
   if (openedNewChat) {
-    if (pinActive) {
+    if (softPinChat) {
       lastConvId = convId;
       if (channel === 'zalo') {
         stickyZaloChatId = convId;
         stickyZaloNameKey = readZaloNameChatId();
       }
+      if (orderCardPin && convId) orderCardPin.chatId = convId;
     } else {
+      orderCardPin = null;
       chatSwitchAt = Date.now();
       lookupRequestSeq += 1;
       lastConvId = convId;
@@ -3209,7 +3239,8 @@ function syncFromPage() {
 
   if (!convId) {
     // DOM list ảo hóa / mất .selected tạm thời — đừng xóa card vừa tạo.
-    if (pinActive) return;
+    if (pinAllowsSoftChatChange('')) return;
+    orderCardPin = null;
     lastConvId = '';
     lastPhone = '';
     lastName = '';
@@ -3219,8 +3250,8 @@ function syncFromPage() {
     return;
   }
 
-  // Pin sau tạo đơn: id chat có thể đổi nhưng không phải đổi hội thoại thật → không bật grace SĐT.
-  const phoneGrace = (!pinActive && openedNewChat) || inChatSwitchPhoneGrace();
+  // Soft pin cùng hội thoại: không bật grace (bubble vẫn đúng khách vừa tạo đơn).
+  const phoneGrace = (!softPinChat && openedNewChat) || inChatSwitchPhoneGrace();
   const trustedPhone = readTrustedPhone({ allowBubbles: !phoneGrace });
   let cachedPhone = null;
   if (channel && convId) {
@@ -3250,20 +3281,22 @@ function syncFromPage() {
   }
 
   if (!phoneForHeader) {
-    // Đang pin card sau tạo đơn — đừng ghi đè bằng «Đang lấy SĐT…».
-    if (pinActive) return;
+    // Cùng hội thoại đang pin — đừng ghi đè card bằng «Đang lấy SĐT…».
+    if (pinAllowsSoftChatChange(convId)) return;
     if (channel) requestChatPhoneMap(channel, convId, name || '');
     return;
   }
 
-  // Đổi sang SĐT khác trong lúc pin → bỏ pin, cho sync bình thường.
-  if (pinActive && phoneForHeader && orderCardPin && phoneForHeader !== orderCardPin.phone) {
+  // SĐT khác khách đang pin → bỏ pin (đổi chat/số thật).
+  if (orderCardPinActive() && orderCardPin && phoneForHeader !== orderCardPin.phone) {
     orderCardPin = null;
   }
 
   if (phoneForHeader === lastPhone && !openedNewChat) return;
-  // Còn pin đúng SĐT vừa tạo đơn → khỏi lookup trùng / khỏi đụng seq.
-  if (orderCardPinActive(phoneForHeader) && phoneForHeader === lastPhone) return;
+  // Còn pin đúng SĐT + cùng hội thoại → khỏi lookup trùng.
+  if (pinAllowsSoftChatChange(convId) && orderCardPinActive(phoneForHeader) && phoneForHeader === lastPhone) {
+    return;
+  }
   lastPhone = phoneForHeader;
   postCustomerFill({ phone: phoneForHeader, name: name || '', channel, chatId: convId });
   requestLookup(phoneForHeader, convId, name || '', { forceRefresh: openedNewChat });
@@ -3986,8 +4019,8 @@ async function mount() {
       if (channel && chatId) persistChatPhone(channel, chatId, phone, name);
       schedulePendingRefresh(200);
       scheduleTodayStatsRefresh(150);
-      // Tra theo SĐT (không gắn convId) + pin ngắn: DOM chat nhấp nháy không hủy card/lookup.
-      pinOrderCard(phone);
+      // Tra theo SĐT (không gắn convId) + pin theo đúng hội thoại đang mở.
+      pinOrderCard(phone, chatId || lastConvId, isZalo() ? readZaloNameChatId() : '');
       lastPhone = phone;
       requestLookup(phone, '', name, { forceRefresh: true });
       return;

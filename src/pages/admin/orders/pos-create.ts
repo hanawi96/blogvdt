@@ -136,8 +136,23 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         flags: staffFlags,
       },
       session.userId,
+      Date.now(),
+      { confirmDuplicate: asBool(body.confirmDuplicate) },
     );
-    if (!created.ok) return json({ ok: false, error: created.error }, 422);
+    if (!created.ok) {
+      if (created.needConfirm) {
+        return json(
+          {
+            ok: false,
+            needConfirm: true,
+            error: created.error,
+            match: created.match,
+          },
+          409,
+        );
+      }
+      return json({ ok: false, error: created.error }, 422);
+    }
 
     const saved = await getOrder(db, created.id);
     return json({

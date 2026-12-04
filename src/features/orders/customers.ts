@@ -1,4 +1,5 @@
 import { and, asc, count, desc, eq, isNotNull, isNull, like, ne, or, sql } from 'drizzle-orm';
+import type { BatchItem } from 'drizzle-orm/batch';
 import type { AppDb } from '../../lib/db/client';
 import { customers, orderItems, orders, productCategories, products } from '../../lib/db/schema';
 import type { FieldErrors } from '../../lib/validation/errors';
@@ -139,7 +140,7 @@ export async function updateCustomerProfile(
     parsed.phone !== row.phone || parsed.customerName !== row.name || parsed.address !== row.address;
   if (!changed) return { ok: true };
   try {
-    await commitWrites(db, [
+    const writes: BatchItem<'sqlite'>[] = [
       db
         .update(customers)
         .set({
@@ -162,7 +163,14 @@ export async function updateCustomerProfile(
         },
         true,
       ),
-    ]);
+    ];
+    // Đổi SĐT hồ sơ → đồng bộ cột phone trên mọi đơn gắn khách (tránh lệch với ô tìm đơn).
+    if (parsed.phone !== row.phone) {
+      writes.push(
+        db.update(orders).set({ phone: parsed.phone, updatedAt: now }).where(eq(orders.customerId, id)),
+      );
+    }
+    await commitWrites(db, writes);
   } catch (error) {
     if (isUniqueViolation(error)) return { ok: false, error: 'Số điện thoại đã thuộc khách khác.' };
     throw error;

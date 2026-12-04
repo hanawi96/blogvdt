@@ -83,11 +83,6 @@
   .post-picker-filters select.field {
     flex: 0 1 11rem;
   }
-  .done-help .btn,
-  .done-actions .btn {
-    min-height: 3rem;
-    font-size: 1rem;
-  }
   .post-toolbar .field {
     width: auto;
     flex: 1 1 12rem;
@@ -3017,161 +3012,6 @@
     line-height: 1.4;
     color: var(--color-primary-strong);
   }
-  .done-page {
-    display: grid;
-    gap: 1.25rem;
-    max-width: 38rem;
-    margin-inline: auto;
-    padding: 2rem 1rem 3rem;
-  }
-  .done-hero {
-    display: grid;
-    justify-items: center;
-    gap: 0.75rem;
-    padding: 2rem 1.25rem;
-    border-radius: var(--radius-lg);
-    text-align: center;
-  }
-  .done-icon {
-    display: grid;
-    place-items: center;
-    width: 4.5rem;
-    height: 4.5rem;
-    border-radius: 999px;
-    background: var(--color-primary);
-    color: var(--color-surface);
-    box-shadow: 0 0 0 0.5rem color-mix(in oklab, var(--color-primary) 20%, transparent);
-  }
-  .done-hero h1 {
-    margin-top: 0.5rem;
-    font-size: 1.75rem;
-    font-weight: 700;
-    line-height: 1.25;
-    text-wrap: balance;
-  }
-  .done-lead {
-    max-width: 26rem;
-    color: var(--color-muted);
-    font-size: 1.0625rem;
-    line-height: 1.6;
-  }
-  .done-code {
-    display: grid;
-    justify-items: center;
-    gap: 0.25rem;
-    width: 100%;
-    max-width: 20rem;
-    margin-top: 0.5rem;
-    padding: 0.9rem 1rem;
-    border: 1px dashed var(--color-primary);
-    border-radius: var(--radius-md);
-    background: var(--color-surface);
-  }
-  .done-code span {
-    color: var(--color-muted);
-    font-size: 0.8125rem;
-  }
-  .done-code strong {
-    color: var(--color-primary-strong);
-    font-size: 1.35rem;
-    letter-spacing: 0.04em;
-  }
-  .done-copy {
-    margin-top: 0.15rem;
-    padding: 0.35rem 0.9rem;
-    border: 1px solid var(--color-line);
-    border-radius: 999px;
-    background: var(--color-surface);
-    color: var(--color-ink);
-    font-size: 0.8125rem;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .done-copy[hidden] {
-    display: none;
-  }
-  .done-copy:hover {
-    border-color: var(--color-primary);
-  }
-  .done-copy:focus-visible {
-    outline: 2px solid var(--color-primary);
-    outline-offset: 2px;
-  }
-  .done-card {
-    padding: 1.25rem 1rem;
-    border: 1px solid var(--color-line);
-    border-radius: var(--radius-lg);
-  }
-  .done-card h2 {
-    font-size: 1.25rem;
-    font-weight: 700;
-  }
-  .done-steps {
-    display: grid;
-    gap: 1rem;
-    margin: 1rem 0 0;
-    padding: 0;
-    list-style: none;
-    counter-reset: done-step;
-  }
-  .done-steps li {
-    position: relative;
-    display: grid;
-    gap: 0.15rem;
-    padding-left: 2.75rem;
-    line-height: 1.6;
-    counter-increment: done-step;
-  }
-  .done-steps li::before {
-    content: counter(done-step);
-    position: absolute;
-    top: 0;
-    left: 0;
-    display: grid;
-    place-items: center;
-    width: 2rem;
-    height: 2rem;
-    border-radius: 999px;
-    background: color-mix(in oklab, var(--color-primary) 16%, var(--color-surface));
-    color: var(--color-primary-strong);
-    font-weight: 700;
-  }
-  .done-steps strong {
-    font-size: 1.0625rem;
-  }
-  .done-steps span {
-    color: var(--color-muted);
-  }
-  .done-tip {
-    margin-top: 1.1rem;
-    padding-top: 1rem;
-    border-top: 1px solid var(--color-line);
-    font-size: 0.9375rem;
-    line-height: 1.6;
-  }
-  .done-help,
-  .done-actions {
-    display: grid;
-    gap: 0.6rem;
-  }
-  .done-help {
-    margin-top: 0.9rem;
-  }
-  @media (min-width: 640px) {
-    .done-page {
-      padding-top: 3rem;
-    }
-    .done-hero h1 {
-      font-size: 2rem;
-    }
-    .done-card {
-      padding: 1.5rem;
-    }
-    .done-help,
-    .done-actions {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
   .discount-quote {
     margin-top: 0.35rem;
     color: var(--color-primary-strong);
@@ -3900,6 +3740,23 @@
   }
   .order-queue-chip[data-tone='lukewarm']:focus-visible {
     outline: 2px solid #dc2626;
+    outline-offset: 2px;
+  }
+  .order-queue-chip[data-tone='dup-phone'] {
+    background: color-mix(in srgb, #d97706 12%, var(--color-surface));
+    color: #b45309;
+  }
+  .order-queue-chip[data-tone='dup-phone'] .order-queue-chip-count {
+    background: #d97706;
+  }
+  .order-queue-chip[data-tone='dup-phone']:hover {
+    background: color-mix(in srgb, #d97706 18%, var(--color-surface));
+  }
+  .order-queue-chip[data-tone='dup-phone'][data-active='true'] {
+    background: color-mix(in srgb, #d97706 22%, var(--color-surface));
+  }
+  .order-queue-chip[data-tone='dup-phone']:focus-visible {
+    outline: 2px solid #d97706;
     outline-offset: 2px;
   }
   .order-pending-revenue {
@@ -9026,6 +8883,10 @@
   .order-day-chip.is-active .order-day-chip-count,
   .order-day-chip[aria-pressed='true'] .order-day-chip-count {
     color: inherit;
+  }
+  /* Ẩn chip thẻ tên đến khi inline script hydrate (tránh nháy tím → xanh). */
+  .order-day-select:not([data-tag-hydrated]) .order-tag-note-chip {
+    visibility: hidden;
   }
   /* Chip thẻ tên: tone tím (đồng bộ hàng thẻ tên). Selector gộp 2 class để thắng .order-day-chip. */
   .order-day-chip.order-tag-note-chip {

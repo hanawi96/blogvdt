@@ -6,7 +6,7 @@ import { mutationError } from '../../../features/auth/session';
 import { orderCreatedRange } from '../../../features/orders/order';
 import OrderListPanel from '../../../components/admin/OrderListPanel.astro';
 import OrderPeriodSummary from '../../../components/admin/OrderPeriodSummary.astro';
-import { deleteOrder, listOrderDayBuckets, listOrders, listTheTenTagNotes, openLukewarmCount, openShipIssueCount, ORDER_TAG_THE_TEN, orderAdminQuery, orderListPayment, orderListSort, orderListSource, orderListStatus, orderListTag, orderPanelQuery, pendingUnshippedSummary, updateOrderLukewarm, updateOrderPriority, updateOrderQueueMode, type OrderDayBucket, type OrderTagNote } from '../../../features/orders/orders';
+import { deleteOrder, listOrderDayBuckets, listOrders, listTheTenTagNotes, openDuplicatePhoneOrderCount, openLukewarmCount, openShipIssueCount, ORDER_TAG_THE_TEN, orderAdminQuery, orderListDupPhones, orderListPayment, orderListSort, orderListSource, orderListStatus, orderListTag, orderPanelQuery, pendingUnshippedSummary, updateOrderLukewarm, updateOrderPriority, updateOrderQueueMode, type OrderDayBucket, type OrderTagNote } from '../../../features/orders/orders';
 import { ORDER_PAYMENT_FILTERS } from '../../../features/orders/payment';
 import {
   loadOrderPeriodStats,
@@ -36,6 +36,7 @@ const status = orderListStatus(Astro.url.searchParams.get('status'), { query, fr
 const source = orderListSource(Astro.url.searchParams.get('source'));
 const payment = orderListPayment(Astro.url.searchParams.get('payment'));
 const tag = orderListTag(Astro.url.searchParams.get('tag'));
+const dupPhones = orderListDupPhones(Astro.url.searchParams.get('dup'));
 const sort = orderListSort(Astro.url.searchParams.get('sort'));
 const page = Number(Astro.url.searchParams.get('page') ?? '1');
 const range = orderCreatedRange(from, to);
@@ -178,6 +179,7 @@ let theTenTags: OrderTagNote[] = [];
 let pendingSummary = { revenue: 0, orderCount: 0 };
 let shipIssueOpenCount = 0;
 let lukewarmOpenCount = 0;
+let duplicatePhoneOrderCount = 0;
 let periodSummary: PosTodayStats = {
   orders: 0,
   revenue: 0,
@@ -192,25 +194,29 @@ const summaryUsesDateFilter = summaryResolved.ok && summaryResolved.usesDateFilt
 const summaryPeriodLabel = summaryUsesDateFilter ? dateFilterLabel : 'hôm nay';
 try {
   if (summaryResolved.ok) {
-    const [pending, period, shipIssues, lukewarm] = await Promise.all([
+    const [pending, period, shipIssues, lukewarm, dupPhonesCount] = await Promise.all([
       pendingUnshippedSummary(db),
       loadOrderPeriodStats(db, summaryResolved.window),
       openShipIssueCount(db),
       openLukewarmCount(db),
+      openDuplicatePhoneOrderCount(db),
     ]);
     pendingSummary = pending;
     periodSummary = period;
     shipIssueOpenCount = shipIssues;
     lukewarmOpenCount = lukewarm;
+    duplicatePhoneOrderCount = dupPhonesCount;
   } else {
-    const [pending, shipIssues, lukewarm] = await Promise.all([
+    const [pending, shipIssues, lukewarm, dupPhonesCount] = await Promise.all([
       pendingUnshippedSummary(db),
       openShipIssueCount(db),
       openLukewarmCount(db),
+      openDuplicatePhoneOrderCount(db),
     ]);
     pendingSummary = pending;
     shipIssueOpenCount = shipIssues;
     lukewarmOpenCount = lukewarm;
+    duplicatePhoneOrderCount = dupPhonesCount;
   }
 } catch (error) {
   console.error(JSON.stringify({ event: 'order_list_summary_failed', name: error instanceof Error ? error.name : 'unknown' }));
@@ -229,6 +235,7 @@ if (!range.invalid) {
     start: range.start,
     end: range.end,
     tag,
+    dupPhones,
     sort,
   };
   try {
@@ -248,15 +255,29 @@ if (!range.invalid) {
 }
 
 function pageHref(nextPage: number): string {
-  return orderAdminQuery({ query, status, source, payment, from, to, tag, sort, page: nextPage });
+  return orderAdminQuery({
+    query,
+    status,
+    source,
+    payment,
+    from,
+    to,
+    tag,
+    dup: dupPhones,
+    sort,
+    page: nextPage,
+  });
 }
 
-const listFilters = { query, status, source, payment, from, to, tag, sort };
+const listFilters = { query, status, source, payment, from, to, tag, dup: dupPhones ? '1' : '', sort };
 // Mặc định: không tìm, trạng thái «Chưa gửi hàng» (unshipped), không nguồn/thanh toán/ngày/thẻ.
-const filtersActive = Boolean(query || source || payment || from || to || tag) || (status !== '' && status !== 'unshipped') || status === '';
+const filtersActive =
+  Boolean(query || source || payment || from || to || tag || dupPhones) ||
+  (status !== '' && status !== 'unshipped') ||
+  status === '';
 // Lọc phụ (không kể ô tìm) — dùng cho badge / mở sẵn panel trên mobile.
 const advancedFiltersActive =
-  Boolean(source || payment || from || to || tag) || status !== 'unshipped';
+  Boolean(source || payment || from || to || tag || dupPhones) || status !== 'unshipped';
 const nextPanelHref =
   result && result.page < result.pageCount
     ? orderPanelQuery({ ...listFilters, page: result.page + 1 })
@@ -265,6 +286,7 @@ const shippedPanelHref =
   status === 'shipped' ? '' : orderPanelQuery({ ...listFilters, status: 'shipped', page: 1 });
 const shipIssueFilterHref = orderAdminQuery({ status: 'ship_issue', page: 1 });
 const lukewarmFilterHref = orderAdminQuery({ status: 'lukewarm', page: 1 });
+const duplicatePhoneFilterHref = orderAdminQuery({ status: 'unshipped', dup: true, page: 1 });
 ---
 
 <AdminLayout title="Quản lý đơn hàng">
@@ -278,7 +300,7 @@ const lukewarmFilterHref = orderAdminQuery({ status: 'lukewarm', page: 1 });
         title="Lọc đơn sự cố giao (ship báo về)"
         aria-current={status === 'ship_issue' ? 'page' : undefined}
       >
-        <span class="order-queue-chip-label">Sự cố giao</span>
+        <span class="order-queue-chip-label">Sự cố</span>
         <span class="order-queue-chip-count">{shipIssueOpenCount}</span>
       </a>
       <a
@@ -291,6 +313,17 @@ const lukewarmFilterHref = orderAdminQuery({ status: 'lukewarm', page: 1 });
       >
         <span class="order-queue-chip-label">Hời hợt</span>
         <span class="order-queue-chip-count">{lukewarmOpenCount}</span>
+      </a>
+      <a
+        class="order-queue-chip"
+        data-tone="dup-phone"
+        href={duplicatePhoneFilterHref}
+        data-active={dupPhones ? 'true' : undefined}
+        title="Đơn chưa gửi có cùng SĐT — có thể nhập trùng"
+        aria-current={dupPhones ? 'page' : undefined}
+      >
+        <span class="order-queue-chip-label">Trùng</span>
+        <span class="order-queue-chip-count">{duplicatePhoneOrderCount}</span>
       </a>
     </div>
     <div class="order-pending-revenue" title="Khớp bộ lọc «Chưa gửi hàng»: chưa gửi, gửi sau đã đến hạn, chờ gửi lại">
@@ -425,6 +458,7 @@ const lukewarmFilterHref = orderAdminQuery({ status: 'lukewarm', page: 1 });
             <input type="hidden" name="from" value={from} data-order-from />
             <input type="hidden" name="to" value={to} data-order-to />
             <input type="hidden" name="tag" value={tag} data-order-tag />
+            <input type="hidden" name="dup" value={dupPhones ? '1' : ''} data-order-dup />
             <input type="hidden" name="sort" value={sort === 'newest' ? 'newest' : ''} data-order-sort />
             <button
               class="field order-date-trigger"
@@ -531,6 +565,7 @@ const lukewarmFilterHref = orderAdminQuery({ status: 'lukewarm', page: 1 });
             from={from}
             to={to}
             tag={tag}
+            dup={dupPhones}
             sort={sort}
             theTenTags={theTenTags}
             pageHref={pageHref}
@@ -718,9 +753,8 @@ const lukewarmFilterHref = orderAdminQuery({ status: 'lukewarm', page: 1 });
     if (!text) return '';
     return orderId ? `${orderId}\u0000${text}` : text;
   }
-  function syncTagNoteBatchUi() {
-    if (!(board instanceof HTMLElement)) return;
-    for (const chip of board.querySelectorAll('[data-tag-note-copy]')) {
+  function paintTagNoteChips(root: ParentNode) {
+    for (const chip of root.querySelectorAll('[data-tag-note-copy]')) {
       if (!(chip instanceof HTMLElement)) continue;
       const key = tagNoteChipKey(chip);
       const inBatch = Boolean(key && tagNoteBatchKeys.has(key));
@@ -733,11 +767,19 @@ const lukewarmFilterHref = orderAdminQuery({ status: 'lukewarm', page: 1 });
           : `Đã gom (${tagNoteBatch.length}) — bấm chip khác để thêm`;
       } else {
         delete chip.dataset.copied;
+        if (chip instanceof HTMLButtonElement) chip.disabled = false;
         chip.title = chip.dataset.text
           ? 'Bấm để gom copy (nhiều chip = nhiều dòng)'
           : 'Bấm để copy';
       }
     }
+    for (const select of root.querySelectorAll('[data-order-day-select]')) {
+      if (select instanceof HTMLElement) select.setAttribute('data-tag-hydrated', '1');
+    }
+  }
+  function syncTagNoteBatchUi() {
+    if (!(board instanceof HTMLElement)) return;
+    paintTagNoteChips(board);
   }
   function clearTagNoteBatch() {
     tagNoteBatch.length = 0;
@@ -772,6 +814,7 @@ const lukewarmFilterHref = orderAdminQuery({ status: 'lukewarm', page: 1 });
     const from = read('from');
     const to = read('to');
     const tag = read('tag');
+    const dup = read('dup');
     const sort = read('sort');
     if (term) params.set('q', term);
     if (status) params.set('status', status);
@@ -780,6 +823,7 @@ const lukewarmFilterHref = orderAdminQuery({ status: 'lukewarm', page: 1 });
     if (/^\d{4}-\d{2}-\d{2}$/.test(from)) params.set('from', from);
     if (/^\d{4}-\d{2}-\d{2}$/.test(to)) params.set('to', to);
     if (tag === 'the-ten') params.set('tag', tag);
+    if (dup === '1') params.set('dup', '1');
     if (sort === 'newest') params.set('sort', sort);
     return params;
   }
@@ -850,6 +894,7 @@ const lukewarmFilterHref = orderAdminQuery({ status: 'lukewarm', page: 1 });
     const from = form.querySelector('[data-order-from]');
     const to = form.querySelector('[data-order-to]');
     const tagInput = form.querySelector('[data-order-tag]');
+    const dupInput = form.querySelector('[data-order-dup]');
     const sortInput = form.querySelector('[data-order-sort]');
     const tagToggle = form.querySelector('[data-order-tag-toggle]');
     const label = form.querySelector('[data-order-date-label]');
@@ -866,9 +911,11 @@ const lukewarmFilterHref = orderAdminQuery({ status: 'lukewarm', page: 1 });
     if (source instanceof HTMLSelectElement) source.value = params.get('source') ?? '';
     if (payment instanceof HTMLSelectElement) payment.value = params.get('payment') ?? '';
     const tagVal = params.get('tag') === 'the-ten' ? 'the-ten' : '';
+    const dupVal = params.get('dup') === '1' ? '1' : '';
     if (from instanceof HTMLInputElement) from.value = fromVal;
     if (to instanceof HTMLInputElement) to.value = toVal;
     if (tagInput instanceof HTMLInputElement) tagInput.value = tagVal;
+    if (dupInput instanceof HTMLInputElement) dupInput.value = dupVal;
     if (sortInput instanceof HTMLInputElement) sortInput.value = params.get('sort') === 'newest' ? 'newest' : '';
     if (tagToggle instanceof HTMLElement) {
       tagToggle.setAttribute('aria-pressed', tagVal ? 'true' : 'false');
@@ -909,11 +956,11 @@ const lukewarmFilterHref = orderAdminQuery({ status: 'lukewarm', page: 1 });
     const reset = form.querySelector('[data-order-reset]');
     const statusRaw = params.get('status');
     const filtersOn =
-      Boolean(params.get('q') || params.get('source') || params.get('payment') || fromVal || toVal || tagVal) ||
+      Boolean(params.get('q') || params.get('source') || params.get('payment') || fromVal || toVal || tagVal || dupVal) ||
       (statusRaw != null && statusRaw !== '' && statusRaw !== 'unshipped');
     // URL thiếu status = mặc định unshipped; status=all (hoặc khác unshipped) = đang lọc phụ.
     const advancedOn =
-      Boolean(params.get('source') || params.get('payment') || fromVal || toVal || tagVal) ||
+      Boolean(params.get('source') || params.get('payment') || fromVal || toVal || tagVal || dupVal) ||
       (statusRaw != null && statusRaw !== 'unshipped');
     if (reset instanceof HTMLElement) reset.hidden = !filtersOn;
     const filtersToggle = form.querySelector('[data-order-filters-toggle]');
@@ -947,6 +994,8 @@ const lukewarmFilterHref = orderAdminQuery({ status: 'lukewarm', page: 1 });
       if (nextSummary instanceof HTMLElement && currentSummary instanceof HTMLElement) {
         currentSummary.replaceWith(nextSummary);
       }
+      // Soft-nav không chạy script inline trong panel — tô chip trước khi gắn DOM (tránh nháy tím).
+      paintTagNoteChips(nextPanel);
       board.replaceChildren(nextPanel);
       if (lead instanceof HTMLElement) lead.textContent = nextPanel.dataset.lead ?? lead.textContent;
       // Thư viện hết đơn → về empty state đầy đủ; còn đơn thì giữ thanh tìm/lọc kể cả khi lọc ra 0.

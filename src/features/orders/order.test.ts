@@ -14,7 +14,9 @@ import {
 import {
   extractTheTenNote,
   groupOrdersByCreatedDay,
+  staffOrderFingerprint,
   orderAdminQuery,
+  orderListDupPhones,
   orderListPayment,
   orderListSource,
   orderListStatus,
@@ -194,6 +196,14 @@ describe('đơn hàng', () => {
     expect(orderAdminQuery({})).not.toContain('tag=');
   });
 
+  it('bộ lọc SĐT trùng nhận dup=1', () => {
+    expect(orderListDupPhones('1')).toBe(true);
+    expect(orderListDupPhones('true')).toBe(true);
+    expect(orderListDupPhones('')).toBe(false);
+    expect(orderListDupPhones(null)).toBe(false);
+    expect(orderAdminQuery({ status: 'unshipped', dup: true })).toContain('dup=1');
+  });
+
   it('ô tìm: chuỗi số ≥8 là SĐT; còn lại là text (mã/tên/SP/lưu ý)', () => {
     expect(orderSearchTerm('0886 815 229')).toEqual({ text: '', phone: '0886815229' });
     expect(orderSearchTerm('thẻ tên')).toEqual({ text: 'thẻ tên', phone: '' });
@@ -260,6 +270,17 @@ describe('đơn hàng', () => {
     expect(buckets).toHaveLength(1);
     expect(buckets[0]?.count).toBe(5);
     expect(buckets[0]?.ids).toEqual([1, 2, 3]);
+  });
+
+  it('vân tay đơn nhân viên ổn định theo thứ tự dòng và bắt khác SL/giá', () => {
+    const lines = [
+      { productId: 2, productName: 'B', quantity: 1, optionLabel: '3kg', unitPrice: 59_000 },
+      { productId: 1, productName: 'A', quantity: 2, optionLabel: null, unitPrice: 100_000 },
+    ];
+    const a = staffOrderFingerprint({ totalPrice: 259_000, lines });
+    const b = staffOrderFingerprint({ totalPrice: 259_000, lines: [lines[1]!, lines[0]!] });
+    expect(a).toBe(b);
+    expect(staffOrderFingerprint({ totalPrice: 259_000, lines: [{ ...lines[0]!, quantity: 2 }] })).not.toBe(a);
   });
 
   it('chip ngày bỏ hời hợt khỏi ids chọn nhanh', () => {
