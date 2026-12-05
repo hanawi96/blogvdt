@@ -749,7 +749,6 @@ function prepareQuery(raw, provinceBares, placeSplits) {
   const firstAdminAt = pieces.findIndex((piece) =>
     /^(?:phuong|xa|thi tran|huyen|quan|thi xa)\b/.test(loose(piece)),
   );
-
   for (let pieceIndex = 0; pieceIndex < pieces.length; pieceIndex += 1) {
     const piece = pieces[pieceIndex];
     const folded = loose(piece);
@@ -1005,6 +1004,65 @@ function districtFullyIn(hay, entry) {
   return entry.districtTokens.length > 0 && entry.districtTokens.every((token) => tokensInclude(hay, token));
 }
 
+/** Huyện/quận của bản ghi cũ có được nhắc trong câu không. */
+function districtMentionedInQuery(entry, tokens) {
+  if (!entry.districtTokens.length) return true;
+  return entry.districtTokens.every((token) => tokensInclude(tokens, token));
+}
+
+/** Phần trước tên xã chỉ là tỉnh/nhãn — không phải landmark («bãi bổn …»). */
+function beforeIsOnlyProvinceOrAdmin(before, entry) {
+  const place = before.filter((token) => !isStreetToken(token) && !isAdminLabelToken(token));
+  if (!place.length) return true;
+  return entryProvinceSets(entry).some((province) => place.every((token) => tokensInclude(province, token)));
+}
+
+/** «Dốc đê Bùi Xá, Long Hưng, HY» — cụm đầu đứng trước tên xã trong token → lấy làm line. */
+function inferLeadingStreetLine(raw, tokens, wardTokens) {
+  const hit = indexOfSlice(tokens, wardTokens);
+  if (!hit || hit.at <= 0) return '';
+  const normalized = normalizeChatAddressQuery(raw).text;
+  const pieces = normalized
+    .split(/[,;\n]+/)
+    .map((piece) => piece.trim())
+    .filter(Boolean);
+  if (pieces.length < 2) return '';
+  const firstTokens = wordTokens(loose(pieces[0]));
+  if (!firstTokens.length || firstTokens.length > hit.at) return '';
+  if (!firstTokens.every((token, index) => tokensEqual(token, tokens[index]))) return '';
+  return pieces[0];
+}
+
+/**
+ * Trùng tên xã hiện vs cũ:
+ * - Bản hiện exact (≥1000) → bỏ bản cũ không neo huyện.
+ * - Bản hiện chỉ mềm (<1000) + đích khác → giữ cũ đổi tên (Bùi Xá · Long Hưng → Nghĩa Trụ).
+ */
+function resolveSameNameCollisions(scored, tokens) {
+  const drop = new Set();
+  for (const item of scored) {
+    if (item.entry.kind !== 'old') continue;
+    if (districtMentionedInQuery(item.entry, tokens)) continue;
+    const wardKey = item.entry.wardTokens.join(' ');
+    const currents = scored.filter(
+      (other) =>
+        other.entry.kind === 'current' &&
+        other.score > 0 &&
+        other.entry.wardTokens.join(' ') === wardKey &&
+        other.entry.provinceCode === item.entry.provinceCode,
+    );
+    if (!currents.length) continue;
+    const exactCurrent = currents.some((other) => other.score >= 1000);
+    const differentDest = currents.some((other) => other.entry.wardCode !== item.entry.wardCode);
+    if (!exactCurrent && differentDest && item.score >= 700) {
+      for (const other of currents) drop.add(other);
+      continue;
+    }
+    drop.add(item);
+  }
+  return scored.filter((item) => !drop.has(item));
+}
+
 function restCoveredForEntry(rest, entry) {
   return entryProvinceSets(entry).some((province) => restCovered(rest, entry.districtTokens, province));
 }
@@ -1020,8 +1078,10 @@ function scoreEntry(entry, tokens) {
     const after = tokens.slice(hit.at + entry.wardTokens.length);
     rest = [...before, ...after];
     fuzzyCost = hit.cost;
-    const beforeHasPlace = before.some((token) => !isStreetToken(token));
-    if (beforeHasPlace) {
+    // Landmark trước xã — nhưng «Hà Nội Thanh Xuân» (tỉnh đứng trước) không tính landmark.
+    const beforeHasLandmark =
+      before.some((token) => !isStreetToken(token)) && !beforeIsOnlyProvinceOrAdmin(before, entry);
+    if (beforeHasLandmark) {
       // «bãi bổn hàm ninh phú quốc»: phần TRƯỚC = landmark; phần SAU đủ tỉnh HOẶC huyện/TP.
       if (!provinceFullyIn(after, entry) && !districtFullyIn(after, entry)) return 0;
       if (!restCoveredForEntry(after, entry)) return 0;
@@ -1307,8 +1367,9 @@ function createLegacySearcher(mapping, rows) {
         if (compact.length < 4 && score < 1000) continue;
         scored.push({ entry, score });
       }
-      const pool = pickScoredPool(scored, prepared.tokens.length);
-      const top = scored
+      const ranked = resolveSameNameCollisions(scored, prepared.tokens);
+      const pool = pickScoredPool(ranked, prepared.tokens.length);
+      const top = ranked
         .slice()
         .sort((a, b) => b.score - a.score)
         .slice(0, 5)
@@ -1317,6 +1378,9 @@ function createLegacySearcher(mapping, rows) {
           oldText: item.entry.oldText,
           newText: item.entry.newText,
         }));
+      const line =
+        prepared.line ||
+        (pool[0] ? inferLeadingStreetLine(String(query || ''), prepared.tokens, pool[0].entry.wardTokens) : '');
       return {
         items: pool.map((item) => ({
           oldText: item.entry.oldText,
@@ -1325,11 +1389,12 @@ function createLegacySearcher(mapping, rows) {
           wardCode: item.entry.wardCode,
           provinceName: item.entry.provinceName,
           wardName: item.entry.wardName,
-          line: prepared.line,
+          line,
         })),
-        more: scored.length > pool.length,
+        more: ranked.length > pool.length,
         debug: {
           ...baseDebug,
+          line,
           itemCount: pool.length,
           top,
           reason: pool.length === 0 ? 'no-score' : undefined,

@@ -685,4 +685,83 @@ describe('đổi địa chỉ 3 cấp sang 2 cấp', () => {
     );
     expect(mongCai.items.some((item) => item.wardCode === mongCai1?.wardCode)).toBe(true);
   });
+
+  it('Thanh Xuân Hà Nội ưu tiên P. Thanh Xuân, không nhầm X. Thanh Xuân Sóc Sơn', () => {
+    const thanhXuan = wardNamed('Thành phố Hà Nội', 'Phường Thanh Xuân');
+    const noiBai = wardNamed('Thành phố Hà Nội', 'Xã Nội Bài');
+    expect(thanhXuan && noiBai).toBeTruthy();
+
+    for (const raw of [
+      '31 Phan Đình Giót, Thanh Xuân Hà Nội',
+      'Thanh Xuân, Hà Nội',
+      'phường Thanh Xuân, Hà Nội',
+      'quận Thanh Xuân, Hà Nội',
+    ]) {
+      const result = searchLegacyAddress(rows, mapping, raw);
+      expect(result.items.length, raw).toBeGreaterThan(0);
+      expect(result.items[0]?.wardCode, raw).toBe(thanhXuan?.wardCode);
+      expect(
+        result.items.every((item) => item.wardCode === thanhXuan?.wardCode),
+        raw,
+      ).toBe(true);
+    }
+
+    // Có huyện Sóc Sơn → vẫn map đúng xã cũ.
+    const withSocSon = searchLegacyAddress(rows, mapping, 'Thanh Xuân, Sóc Sơn, Hà Nội');
+    expect(withSocSon.items.some((item) => item.wardCode === noiBai?.wardCode)).toBe(true);
+  });
+
+  it('Hùng Thắng Hải Phòng ưu tiên xã hiện, không nhầm Hùng Thắng Bình Giang → Kẻ Sặt', () => {
+    const hungThang = wardNamed('Thành phố Hải Phòng', 'Xã Hùng Thắng');
+    const keSat = wardNamed('Thành phố Hải Phòng', 'Xã Kẻ Sặt');
+    expect(hungThang && keSat).toBeTruthy();
+
+    for (const raw of [
+      'thôn 6 dương áo xã hùng thắng Hải phòng',
+      'xã hùng thắng Hải phòng',
+      'hùng thắng Hải phòng',
+    ]) {
+      const result = searchLegacyAddress(rows, mapping, raw);
+      expect(result.items.length, raw).toBeGreaterThan(0);
+      expect(result.items[0]?.wardCode, raw).toBe(hungThang?.wardCode);
+      expect(
+        result.items.every((item) => item.wardCode !== keSat?.wardCode),
+        raw,
+      ).toBe(true);
+    }
+
+    // Có huyện Bình Giang → vẫn map xã cũ sang Kẻ Sặt.
+    const withBinhGiang = searchLegacyAddress(
+      rows,
+      mapping,
+      'xã hùng thắng, huyện bình giang, hải dương',
+    );
+    expect(withBinhGiang.items.some((item) => item.wardCode === keSat?.wardCode)).toBe(true);
+  });
+
+  it('Long Hưng Hưng Yên có landmark Bùi Xá → Nghĩa Trụ (Long Hưng Văn Giang cũ), không nhầm xã Long Hưng mới', () => {
+    const nghiaTru = wardNamed('Tỉnh Hưng Yên', 'Xã Nghĩa Trụ');
+    const longHung = wardNamed('Tỉnh Hưng Yên', 'Xã Long Hưng');
+    expect(nghiaTru && longHung).toBeTruthy();
+
+    for (const raw of [
+      'Dốc đê Bùi Xá -Long Hưng -Hưng Yên',
+      'Dốc đê Bùi Xá, Long Hưng, Hưng Yên',
+      'Bùi Xá, Long Hưng, Hưng Yên',
+    ]) {
+      const result = searchLegacyAddress(rows, mapping, raw);
+      expect(result.items.length, raw).toBeGreaterThan(0);
+      expect(result.items[0]?.wardCode, raw).toBe(nghiaTru?.wardCode);
+      expect(
+        result.items.every((item) => item.wardCode !== longHung?.wardCode),
+        raw,
+      ).toBe(true);
+    }
+    const withDoc = searchLegacyAddress(rows, mapping, 'Dốc đê Bùi Xá -Long Hưng -Hưng Yên');
+    expect(withDoc.items[0]?.line.toLowerCase()).toMatch(/bùi xá|dốc đê/i);
+
+    // Không landmark: ưu tiên xã Long Hưng hiện (từ Hưng Hà / Thái Bình).
+    const bare = searchLegacyAddress(rows, mapping, 'Long Hưng, Hưng Yên');
+    expect(bare.items[0]?.wardCode).toBe(longHung?.wardCode);
+  });
 });

@@ -862,7 +862,6 @@ function prepareQuery(
   const firstAdminAt = pieces.findIndex((piece) =>
     /^(?:phuong|xa|thi tran|huyen|quan|thi xa)\b/.test(loose(piece)),
   );
-
   for (let pieceIndex = 0; pieceIndex < pieces.length; pieceIndex += 1) {
     const piece = pieces[pieceIndex]!;
     const folded = loose(piece);
@@ -1122,6 +1121,53 @@ function districtFullyIn(hay: readonly string[], entry: Entry): boolean {
   );
 }
 
+/** Huyện/quận của bản ghi cũ có được nhắc trong câu không. */
+function districtMentionedInQuery(entry: Entry, tokens: readonly string[]): boolean {
+  if (entry.districtTokens.length === 0) return true;
+  return entry.districtTokens.every((token) => tokensInclude(tokens, token));
+}
+
+/** Phần trước tên xã chỉ là tỉnh/nhãn — không phải landmark («bãi bổn …»). */
+function beforeIsOnlyProvinceOrAdmin(before: readonly string[], entry: Entry): boolean {
+  const place = before.filter((token) => !isStreetToken(token) && !isAdminLabelToken(token));
+  if (place.length === 0) return true;
+  return entryProvinceSets(entry).some((province) => place.every((token) => tokensInclude(province, token)));
+}
+
+/**
+ * Trùng tên xã hiện vs cũ (tỉnh sáp nhập / đổi tên):
+ * - Có bản hiện khớp exact (≥1000) → bỏ bản cũ không neo huyện (Thanh Xuân HN, Hùng Thắng HP).
+ * - Bản hiện chỉ khớp mềm (<1000, thường do thôn/đường đứng trước) + đích khác
+ *   → giữ bản cũ đã đổi tên (Bùi Xá · Long Hưng → Nghĩa Trụ), bỏ bản hiện trùng tên.
+ */
+function resolveSameNameCollisions<T extends { entry: Entry; score: number }>(
+  scored: readonly T[],
+  tokens: readonly string[],
+): T[] {
+  const drop = new Set<T>();
+  for (const item of scored) {
+    if (item.entry.kind !== 'old') continue;
+    if (districtMentionedInQuery(item.entry, tokens)) continue;
+    const wardKey = item.entry.wardTokens.join(' ');
+    const currents = scored.filter(
+      (other) =>
+        other.entry.kind === 'current' &&
+        other.score > 0 &&
+        other.entry.wardTokens.join(' ') === wardKey &&
+        other.entry.provinceCode === item.entry.provinceCode,
+    );
+    if (currents.length === 0) continue;
+    const exactCurrent = currents.some((other) => other.score >= 1000);
+    const differentDest = currents.some((other) => other.entry.wardCode !== item.entry.wardCode);
+    if (!exactCurrent && differentDest && item.score >= 700) {
+      for (const other of currents) drop.add(other);
+      continue;
+    }
+    drop.add(item);
+  }
+  return scored.filter((item) => !drop.has(item));
+}
+
 function restCoveredForEntry(rest: readonly string[], entry: Entry): boolean {
   return entryProvinceSets(entry).some((province) => restCovered(rest, entry.districtTokens, province));
 }
@@ -1147,8 +1193,10 @@ function scoreEntry(entry: Entry, tokens: readonly string[]): number {
     const after = tokens.slice(hit.at + entry.wardTokens.length);
     rest = [...before, ...after];
     fuzzyCost = hit.cost;
-    const beforeHasPlace = before.some((token) => !isStreetToken(token));
-    if (beforeHasPlace) {
+    // Landmark trước xã — nhưng «Hà Nội Thanh Xuân» (tỉnh đứng trước) không tính landmark.
+    const beforeHasLandmark =
+      before.some((token) => !isStreetToken(token)) && !beforeIsOnlyProvinceOrAdmin(before, entry);
+    if (beforeHasLandmark) {
       // «bãi bổn hàm ninh phú quốc»: phần TRƯỚC = landmark/đường; phần SAU đủ tỉnh HOẶC huyện/TP
       // (Phú Quốc hay ghi huyện/đảo, không ghi Kiên Giang/An Giang).
       // Không cộng thưởng huyện/tỉnh (giữ < 1000) để không át khớp xã cũ exact.
@@ -1380,8 +1428,9 @@ export function searchLegacyAddress(
     if (compact.length < 4 && score < 1000) continue;
     scored.push({ entry, score });
   }
-  const pool = pickScoredPool(scored, prepared.tokens.length);
-  const top = [...scored]
+  const ranked = resolveSameNameCollisions(scored, prepared.tokens);
+  const pool = pickScoredPool(ranked, prepared.tokens.length);
+  const top = [...ranked]
     .sort((a, b) => b.score - a.score)
     .slice(0, 5)
     .map((item) => ({
@@ -1389,20 +1438,44 @@ export function searchLegacyAddress(
       oldText: item.entry.oldText,
       newText: item.entry.newText,
     }));
+  const line =
+    prepared.line ||
+    (pool[0] ? inferLeadingStreetLine(raw, prepared.tokens, pool[0].entry.wardTokens) : '');
   return {
     items: pool.map((item) => ({
       oldText: item.entry.oldText,
       newText: item.entry.newText,
       provinceCode: item.entry.provinceCode,
       wardCode: item.entry.wardCode,
-      line: prepared.line,
+      line,
     })),
-    more: scored.length > pool.length,
+    more: ranked.length > pool.length,
     debug: {
       ...baseDebug,
+      line,
       itemCount: pool.length,
       top,
       reason: pool.length === 0 ? 'no-score' : undefined,
     },
   };
+}
+
+/** «Dốc đê Bùi Xá, Long Hưng, HY» — cụm đầu đứng trước tên xã trong token → lấy làm line. */
+function inferLeadingStreetLine(
+  raw: string,
+  tokens: readonly string[],
+  wardTokens: readonly string[],
+): string {
+  const hit = indexOfSlice(tokens, wardTokens);
+  if (!hit || hit.at <= 0) return '';
+  const normalized = normalizeChatAddressQuery(raw).text;
+  const pieces = normalized
+    .split(/[,;\n]+/)
+    .map((piece) => piece.trim())
+    .filter(Boolean);
+  if (pieces.length < 2) return '';
+  const firstTokens = wordTokens(loose(pieces[0]!));
+  if (firstTokens.length === 0 || firstTokens.length > hit.at) return '';
+  if (!firstTokens.every((token, index) => tokensEqual(token, tokens[index]!))) return '';
+  return pieces[0]!;
 }

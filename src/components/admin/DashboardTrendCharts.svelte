@@ -54,6 +54,20 @@
       ? `Trên ${kpi.costedOrders}/${kpi.orders} đơn có chi phí`
       : kpi.deltas.profit.text,
   );
+  const avgProfitDelta = $derived.by(() => {
+    if (kpi.costedOrders === 0) {
+      return kpi.orders === 0
+        ? kpi.deltas.avgProfit
+        : { text: 'Chưa đủ giá vốn để tính', tone: 'flat' as const };
+    }
+    if (kpi.costedOrders < kpi.orders) {
+      return {
+        text: `Trên ${kpi.costedOrders}/${kpi.orders} đơn có chi phí`,
+        tone: kpi.deltas.avgProfit.tone,
+      };
+    }
+    return kpi.deltas.avgProfit;
+  });
   const deliveryShare = $derived.by(() => {
     const shipped = kpi.delivery.shipped;
     if (shipped <= 0) {
@@ -95,7 +109,7 @@
         {/each}
       </div>
     </div>
-    <ul class="dash-kpis dash-kpis-4">
+    <ul class="dash-kpis dash-kpis-5">
       <li class="dash-card dash-kpi">
         <p class="dash-kpi-label">Số đơn</p>
         <p class="dash-kpi-value">{kpi.orders}</p>
@@ -110,6 +124,11 @@
         <p class="dash-kpi-label">Lãi ròng</p>
         <p class="dash-kpi-value">{formatVnd(kpi.profit)}</p>
         <p class="dash-delta" data-tone={kpi.deltas.profit.tone}>{profitDelta}</p>
+      </li>
+      <li class="dash-card dash-kpi">
+        <p class="dash-kpi-label">Lãi trung bình / đơn</p>
+        <p class="dash-kpi-value">{formatVnd(kpi.avgProfit)}</p>
+        <p class="dash-delta" data-tone={avgProfitDelta.tone}>{avgProfitDelta.text}</p>
       </li>
       <li class="dash-card dash-kpi">
         <p class="dash-kpi-label">Số sản phẩm đã bán</p>

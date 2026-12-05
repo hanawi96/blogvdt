@@ -898,8 +898,11 @@
     editingOrderCode = '';
     paintEditMode();
     loadOrderIntoForm(order);
-    // Tổng thu để trống để tính lại theo giỏ (đơn mới).
-    if (orderTotal instanceof HTMLInputElement) orderTotal.value = '';
+    // Tổng thu để trống + bỏ khóa — nếu còn lock, paintPay coi thu=0 rồi đẩy cả tạm tính sang «Giảm thêm».
+    if (orderTotal instanceof HTMLInputElement) {
+      orderTotal.value = '';
+      delete orderTotal.dataset.lock;
+    }
     if (discountExtra instanceof HTMLInputElement) discountExtra.value = '';
     paintPay();
     setFormError('');

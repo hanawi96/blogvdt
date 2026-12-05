@@ -10,6 +10,7 @@ import {
   DAY_CHART_RANGES,
   OVERVIEW_DAYS,
   WIDEST_DAY_RANGE,
+  averageValue,
   buildGrainSeries,
   chartGrainFor,
   chartLegend,
@@ -116,6 +117,7 @@ async function loadPeriodKpi(db: AppDb, currentStart: number, previousStart: num
         prevOrders: num(sql`sum(case when ${inPrevious} and ${statsOk} then 1 else 0 end)`),
         prevRevenue: num(sql`sum(case when ${inPrevious} and ${statsOk} then ${orders.totalPrice} else 0 end)`),
         prevProfit: num(sql`sum(case when ${inPrevious} and ${statsOk} and ${costed} then ${profitExpr} else 0 end)`),
+        prevCosted: num(sql`sum(case when ${inPrevious} and ${statsOk} and ${costed} then 1 else 0 end)`),
       })
       .from(orders)
       .where(gte(orders.createdAt, previousStart)),
@@ -151,6 +153,7 @@ async function loadPeriodKpi(db: AppDb, currentStart: number, previousStart: num
     prevOrders: row?.prevOrders ?? 0,
     prevRevenue: row?.prevRevenue ?? 0,
     prevProfit: row?.prevProfit ?? 0,
+    prevCosted: row?.prevCosted ?? 0,
     prevSold: sold.prevSold,
     curShipped: del?.curShipped ?? 0,
     curRefused: del?.curRefused ?? 0,
@@ -459,12 +462,15 @@ async function loadBreakdown(db: AppDb, start: number): Promise<DashboardBreakdo
 
 function buildKpi(raw: Awaited<ReturnType<typeof loadPeriodKpi>>): DashboardKpi {
   const delivered = Math.max(0, raw.curShipped - raw.curRefused);
+  const avgProfit = averageValue(raw.curProfit, raw.curCosted);
+  const prevAvgProfit = averageValue(raw.prevProfit, raw.prevCosted);
   return {
     orders: raw.curOrders,
     revenue: raw.curRevenue,
     profit: raw.curProfit,
     sold: raw.curSold,
     costedOrders: raw.curCosted,
+    avgProfit,
     delivery: {
       shipped: raw.curShipped,
       refused: raw.curRefused,
@@ -477,6 +483,7 @@ function buildKpi(raw: Awaited<ReturnType<typeof loadPeriodKpi>>): DashboardKpi 
       orders: describeDelta(percentChange(raw.curOrders, raw.prevOrders)),
       revenue: describeDelta(percentChange(raw.curRevenue, raw.prevRevenue)),
       profit: describeDelta(percentChange(raw.curProfit, raw.prevProfit)),
+      avgProfit: describeDelta(percentChange(avgProfit, prevAvgProfit)),
       sold: describeDelta(percentChange(raw.curSold, raw.prevSold)),
     },
   };

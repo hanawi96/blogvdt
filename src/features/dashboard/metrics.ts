@@ -313,12 +313,15 @@ export type DashboardKpi = {
   /** Tổng số lượng SP đã bán (dòng đơn + đơn legacy), cùng phạm vi KPI. */
   sold: number;
   costedOrders: number;
+  /** Lãi ròng TB / đơn đã có đủ chi phí (cùng mẫu số với POS). */
+  avgProfit: number;
   /** Theo `shipped_at` trong kỳ: đã gửi / không nhận / giao thành công. */
   delivery: DashboardDeliveryKpi;
   deltas: {
     orders: { text: string; tone: DeltaTone };
     revenue: { text: string; tone: DeltaTone };
     profit: { text: string; tone: DeltaTone };
+    avgProfit: { text: string; tone: DeltaTone };
     sold: { text: string; tone: DeltaTone };
   };
 };
