@@ -557,6 +557,60 @@ const showLegacy = pos || legacyAddress;
       }
     }
 
+    function appendCustomWeightChip(chips: HTMLElement, label: string) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'category-preset';
+      chip.dataset.staffCustomChip = label;
+      chip.setAttribute('aria-pressed', String(label === customWeight));
+      chip.innerHTML = '<span></span>';
+      const span = chip.querySelector('span');
+      if (span) span.textContent = label;
+      chips.appendChild(chip);
+    }
+
+    function closeModalCustomWeight() {
+      const { chips } = customEls();
+      if (!(chips instanceof HTMLElement)) return;
+      const custom = chips.querySelector('[data-staff-custom-weight-edit]');
+      const add = chips.querySelector('[data-staff-custom-weight-add]');
+      const input = chips.querySelector('[data-staff-custom-weight-input]');
+      if (custom instanceof HTMLElement) custom.hidden = true;
+      if (add instanceof HTMLButtonElement) add.hidden = false;
+      if (input instanceof HTMLInputElement) input.value = '';
+    }
+
+    function openModalCustomWeight() {
+      const { chips } = customEls();
+      if (!(chips instanceof HTMLElement)) return;
+      const custom = chips.querySelector('[data-staff-custom-weight-edit]');
+      const add = chips.querySelector('[data-staff-custom-weight-add]');
+      const input = chips.querySelector('[data-staff-custom-weight-input]');
+      if (custom instanceof HTMLElement) custom.hidden = false;
+      if (add instanceof HTMLButtonElement) add.hidden = true;
+      if (input instanceof HTMLInputElement) {
+        input.value = '';
+        input.focus();
+        input.select();
+      }
+    }
+
+    function commitModalCustomWeight() {
+      const { chips } = customEls();
+      if (!(chips instanceof HTMLElement)) return;
+      const input = chips.querySelector('[data-staff-custom-weight-input]');
+      if (!(input instanceof HTMLInputElement)) return;
+      const label = input.value.replace(/\s+/g, ' ').trim().slice(0, 40);
+      if (!label) {
+        input.focus();
+        return;
+      }
+      customWeight = label;
+      if (customSource instanceof HTMLElement) ensureWeightChip(customSource, label);
+      if (customSource instanceof HTMLElement) paintCustomChips(customSource);
+      else closeModalCustomWeight();
+    }
+
     function paintCustomChips(row: HTMLElement) {
       const { chips, weightBox } = customEls();
       const weigh = needsWeight(row);
@@ -567,19 +621,28 @@ const showLegacy = pos || legacyAddress;
         customWeight = '';
         return;
       }
+      const seen = new Set<string>();
       for (const button of row.querySelectorAll<HTMLButtonElement>('[data-weight-choice]')) {
         const label = button.dataset.weightChoice ?? '';
-        if (!label) continue;
-        const chip = document.createElement('button');
-        chip.type = 'button';
-        chip.className = 'category-preset';
-        chip.dataset.staffCustomChip = label;
-        chip.setAttribute('aria-pressed', String(label === customWeight));
-        chip.innerHTML = '<span></span>';
-        const span = chip.querySelector('span');
-        if (span) span.textContent = label;
-        chips.appendChild(chip);
+        if (!label || seen.has(label)) continue;
+        seen.add(label);
+        appendCustomWeightChip(chips, label);
       }
+      if (customWeight && !seen.has(customWeight)) {
+        appendCustomWeightChip(chips, customWeight);
+      }
+      const slot = document.createElement('div');
+      slot.className = 'staff-pick-add-slot';
+      slot.innerHTML = `
+        <button class="category-preset staff-pick-add-weight" type="button" data-staff-custom-weight-add><span>Thêm cân</span></button>
+        <label class="staff-pick-weight-edit" data-staff-custom-weight-edit hidden>
+          <span class="sr-only">Cân nặng tùy chỉnh</span>
+          <input type="text" maxlength="40" placeholder="16kg" data-staff-custom-weight-input />
+          <button class="staff-pick-custom-close" type="button" data-staff-custom-weight-close aria-label="Đóng thêm cân">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
+        </label>`;
+      chips.appendChild(slot);
     }
 
     function setCustomModalChrome(editing: boolean, baseName: string) {
@@ -829,9 +892,18 @@ const showLegacy = pos || legacyAddress;
         closeCustomModal();
         return;
       }
+      if (target.closest('[data-staff-custom-weight-add]')) {
+        openModalCustomWeight();
+        return;
+      }
+      if (target.closest('[data-staff-custom-weight-close]')) {
+        closeModalCustomWeight();
+        return;
+      }
       const chip = target.closest('[data-staff-custom-chip]');
       if (chip instanceof HTMLElement) {
         customWeight = chip.getAttribute('data-staff-custom-chip') || '';
+        closeModalCustomWeight();
         for (const item of customModal.querySelectorAll('[data-staff-custom-chip]')) {
           item.setAttribute('aria-pressed', String(item === chip));
         }
@@ -846,6 +918,21 @@ const showLegacy = pos || legacyAddress;
       if (target.closest('[data-staff-custom-qty-inc]') && els.qty instanceof HTMLInputElement) {
         const next = Math.min(20, Number(els.qty.value || '1') + 1);
         els.qty.value = String(next);
+      }
+    });
+
+    customModal?.addEventListener('keydown', (event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLInputElement) || !target.hasAttribute('data-staff-custom-weight-input')) return;
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        commitModalCustomWeight();
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        closeModalCustomWeight();
       }
     });
 
@@ -866,10 +953,15 @@ const showLegacy = pos || legacyAddress;
     });
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
-      if (customModal instanceof HTMLElement && !customModal.hidden) {
+      if (!(customModal instanceof HTMLElement) || customModal.hidden) return;
+      const weightEdit = customModal.querySelector('[data-staff-custom-weight-edit]');
+      if (weightEdit instanceof HTMLElement && !weightEdit.hidden) {
         event.preventDefault();
-        closeCustomModal();
+        closeModalCustomWeight();
+        return;
       }
+      event.preventDefault();
+      closeCustomModal();
     });
 
     root.addEventListener('keydown', (event) => {
