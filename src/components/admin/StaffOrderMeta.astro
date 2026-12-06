@@ -1,20 +1,22 @@
 ---
-import { formatPercentBp, type OrderCostKind } from '../../features/costs/order-costs';
-import { ORDER_SOURCES, PAY_STATES, STAFF_SHIP_DAY_PRESETS, type StaffFlagForm } from '../../features/orders/staff';
-import { formatVnd } from '../../lib/money';
+import {
+  ORDER_SOURCES,
+  PAY_STATES,
+  RECEIVE_BY_PROMOTE_LEAD_DAYS,
+  receiveByMinYmd,
+  STAFF_RECEIVE_BY_DAY_PRESETS,
+  STAFF_SHIP_DAY_PRESETS,
+  type StaffFlagForm,
+} from '../../features/orders/staff';
 
 interface Props {
   value: StaffFlagForm;
   error?: string;
-  shippingCosts?: ReadonlyArray<{ name: string; kind: OrderCostKind; value: number }>;
   defaultShipFee?: string;
 }
 
-const { value, error = '', shippingCosts = [], defaultShipFee = '' } = Astro.props;
-
-function shippingText(cost: { kind: OrderCostKind; value: number }): string {
-  return cost.kind === 'percent' ? `${formatPercentBp(cost.value)}% số phải trả` : formatVnd(cost.value);
-}
+const { value, error = '', defaultShipFee = '' } = Astro.props;
+const receiveByOn = Boolean(value.receiveBy);
 ---
 
 <div class="staff-meta" data-staff-meta data-default-ship-fee={defaultShipFee}>
@@ -59,47 +61,68 @@ function shippingText(cost: { kind: OrderCostKind; value: number }): string {
       ))}
     </div>
   </fieldset>
-  <label class="staff-flag">
-    <input type="checkbox" name="priority" data-priority checked={value.priority} disabled={(value.shipLater || value.lukewarm) && !value.priority} />
-    <span class="staff-flag-copy">
-      <strong>Đánh dấu đơn ưu tiên</strong>
-      <span class="od-note">Đơn ưu tiên hiện lên đầu danh sách.</span>
-    </span>
-  </label>
-  <label class="staff-flag">
-    <input type="checkbox" name="compensation" data-compensation checked={value.compensation} />
-    <span class="staff-flag-copy">
-      <strong>Gửi bù</strong>
-      <span class="od-note">Thiếu hàng gửi bù: không thu tiền; không tính doanh thu, số đơn, lãi hay số lượng bán.</span>
-    </span>
-  </label>
-  <label class="staff-flag">
-    <input type="checkbox" name="lukewarm" data-lukewarm checked={value.lukewarm} disabled={value.priority && !value.lukewarm} />
-    <span class="staff-flag-copy">
-      <strong>Hời hợt</strong>
-      <span class="od-note">Khách đã chốt nhưng chưa chắc (khó nhắn lại). Vẫn trong «Chưa gửi hàng», nền đỏ — không gửi vội.</span>
-    </span>
-  </label>
-  <label class="staff-flag">
-    <input type="checkbox" name="shipLater" data-ship-later checked={value.shipLater} disabled={value.priority && !value.shipLater} />
-    <span class="staff-flag-copy">
-      <strong>Gửi sau</strong>
-      <span class="od-note">Chưa tính là đã gửi. Chọn ngày dự kiến gửi.</span>
-    </span>
-  </label>
-  <div class="mt-3" data-ship-date hidden={!value.shipLater}>
-    <label class="block">
-      <span class="od-label">Ngày dự kiến gửi</span>
-      <input class="field" type="date" name="shipOn" value={value.shipOn} required={value.shipLater} data-ship-on />
-    </label>
-    <div class="category-presets mt-2" role="group" aria-label="Chọn nhanh ngày gửi">
-      {STAFF_SHIP_DAY_PRESETS.map((days) => (
-        <button class="category-preset" type="button" data-ship-preset={days}>
-          <span>{days} ngày</span>
-        </button>
-      ))}
+  <fieldset class="mt-4">
+    <legend class="od-label">Loại đơn hàng</legend>
+    <div class="staff-flag-grid">
+      <div class="staff-flag-row staff-flag-row-2">
+        <label class="staff-flag" title="Đơn ưu tiên hiện lên đầu danh sách.">
+          <input type="checkbox" name="priority" data-priority checked={value.priority} disabled={(value.shipLater || value.lukewarm) && !value.priority} />
+          <span class="staff-flag-copy"><strong>Ưu tiên</strong></span>
+        </label>
+        <label class="staff-flag" title="Thiếu hàng gửi bù: không thu tiền; không tính doanh thu, số đơn, lãi hay số lượng bán.">
+          <input type="checkbox" name="compensation" data-compensation checked={value.compensation} />
+          <span class="staff-flag-copy"><strong>Gửi bù</strong></span>
+        </label>
+      </div>
+      <div class="staff-flag-row staff-flag-row-3">
+        <label class="staff-flag" title="Khách đã chốt nhưng chưa chắc. Vẫn trong «Chưa gửi hàng», nền đỏ — không gửi vội.">
+          <input type="checkbox" name="lukewarm" data-lukewarm checked={value.lukewarm} disabled={value.priority && !value.lukewarm} />
+          <span class="staff-flag-copy"><strong>Hời hợt</strong></span>
+        </label>
+        <label class="staff-flag" title="Chưa tính là đã gửi. Chọn ngày dự kiến gửi.">
+          <input type="checkbox" name="shipLater" data-ship-later checked={value.shipLater} disabled={value.priority && !value.shipLater} />
+          <span class="staff-flag-copy"><strong>Gửi sau</strong></span>
+        </label>
+        <label class="staff-flag" title={`Hiếm dùng. Chưa gửi trước ${RECEIVE_BY_PROMOTE_LEAD_DAYS} ngày sẽ tự gắn ưu tiên.`}>
+          <input type="checkbox" data-receive-by-on checked={receiveByOn} />
+          <span class="staff-flag-copy"><strong>Hạn nhận hàng</strong></span>
+        </label>
+      </div>
     </div>
-  </div>
+    <div class="mt-3" data-ship-date hidden={!value.shipLater}>
+      <label class="block">
+        <span class="od-label">Ngày dự kiến gửi</span>
+        <input class="field" type="date" name="shipOn" value={value.shipOn} required={value.shipLater} data-ship-on />
+      </label>
+      <div class="category-presets mt-2" role="group" aria-label="Chọn nhanh ngày gửi">
+        {STAFF_SHIP_DAY_PRESETS.map((days) => (
+          <button class="category-preset" type="button" data-ship-preset={days}>
+            <span>{days} ngày</span>
+          </button>
+        ))}
+      </div>
+    </div>
+    <div class="mt-3" data-receive-by-box hidden={!receiveByOn}>
+      <label class="block">
+        <span class="od-label">Ngày hạn nhận</span>
+        <input
+          class="field"
+          type="date"
+          name="receiveBy"
+          value={value.receiveBy}
+          min={receiveByMinYmd()}
+          data-receive-by
+        />
+      </label>
+      <div class="category-presets mt-2" role="group" aria-label="Chọn nhanh hạn nhận">
+        {STAFF_RECEIVE_BY_DAY_PRESETS.map((days) => (
+          <button class="category-preset" type="button" data-receive-preset={days}>
+            <span>{days} ngày</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  </fieldset>
   <div class="staff-ship mt-4">
     <label>
       <span class="od-label">Phí ship khách trả</span>
@@ -110,10 +133,6 @@ function shippingText(cost: { kind: OrderCostKind; value: number }): string {
       <span class="staff-flag-copy"><strong>Miễn phí ship</strong></span>
     </label>
   </div>
-  <p class="od-note mt-2">
-    Phí ship khách trả mặc định lấy từ cấu hình «Phí ship thu khách» (trang Chi phí), có thể sửa trên đơn.
-    Vốn ship {shippingCosts.length === 0 ? 'chưa khai trong chi phí đơn.' : shippingCosts.map((cost) => `${cost.name}: ${shippingText(cost)}`).join(', ')} — chỉ trừ lãi, không phải số thu khách.
-  </p>
   {error && <p class="error-text mt-3" role="alert">{error}</p>}
 </div>
 
@@ -126,6 +145,9 @@ function shippingText(cost: { kind: OrderCostKind; value: number }): string {
     const later = root.querySelector('[data-ship-later]');
     const dateField = root.querySelector('[data-ship-date]');
     const dateInput = root.querySelector('[data-ship-on]');
+    const receiveOn = root.querySelector('[data-receive-by-on]');
+    const receiveBox = root.querySelector('[data-receive-by-box]');
+    const receiveInput = root.querySelector('[data-receive-by]');
     const free = root.querySelector('[data-free-ship]');
     const compensation = root.querySelector('[data-compensation]');
     const fee = root.querySelector('[data-ship-fee]');
@@ -139,6 +161,15 @@ function shippingText(cost: { kind: OrderCostKind; value: number }): string {
       for (const button of root.querySelectorAll<HTMLButtonElement>('[data-ship-preset]')) {
         const days = Number(button.dataset.shipPreset);
         const match = Number.isInteger(days) && dateInput.value === staffShipDayAfter(days);
+        button.setAttribute('aria-pressed', match ? 'true' : 'false');
+      }
+    }
+
+    function syncReceivePresets() {
+      if (!(receiveInput instanceof HTMLInputElement)) return;
+      for (const button of root.querySelectorAll<HTMLButtonElement>('[data-receive-preset]')) {
+        const days = Number(button.dataset.receivePreset);
+        const match = Number.isInteger(days) && receiveInput.value === staffShipDayAfter(days);
         button.setAttribute('aria-pressed', match ? 'true' : 'false');
       }
     }
@@ -190,6 +221,9 @@ function shippingText(cost: { kind: OrderCostKind; value: number }): string {
       const laterOn = later instanceof HTMLInputElement && later.checked;
       if (dateField instanceof HTMLElement) dateField.hidden = !laterOn;
       if (dateInput instanceof HTMLInputElement) dateInput.required = laterOn;
+      const receiveOpen = receiveOn instanceof HTMLInputElement && receiveOn.checked;
+      if (receiveBox instanceof HTMLElement) receiveBox.hidden = !receiveOpen;
+      if (receiveInput instanceof HTMLInputElement && !receiveOpen) receiveInput.value = '';
       const locked = (free instanceof HTMLInputElement && free.checked) || (compensation instanceof HTMLInputElement && compensation.checked);
       if (fee instanceof HTMLInputElement) {
         fee.disabled = locked;
@@ -197,6 +231,7 @@ function shippingText(cost: { kind: OrderCostKind; value: number }): string {
         else if (!fee.value.trim() && defaultFee) fee.value = defaultFee;
       }
       syncShipPresets();
+      syncReceivePresets();
       syncDeposit();
     }
 
@@ -218,13 +253,25 @@ function shippingText(cost: { kind: OrderCostKind; value: number }): string {
     });
     document.addEventListener('staff-pay-updated', () => syncDeposit());
     root.addEventListener('click', (event) => {
-      const button = event.target instanceof Element ? event.target.closest('[data-ship-preset]') : null;
-      if (!(button instanceof HTMLButtonElement) || !(dateInput instanceof HTMLInputElement)) return;
-      const days = Number(button.dataset.shipPreset);
+      const shipBtn = event.target instanceof Element ? event.target.closest('[data-ship-preset]') : null;
+      if (shipBtn instanceof HTMLButtonElement && dateInput instanceof HTMLInputElement) {
+        const days = Number(shipBtn.dataset.shipPreset);
+        if (Number.isInteger(days) && days >= 1) {
+          dateInput.value = staffShipDayAfter(days);
+          dateInput.dispatchEvent(new Event('change', { bubbles: true }));
+          syncShipPresets();
+        }
+        return;
+      }
+      const receiveBtn = event.target instanceof Element ? event.target.closest('[data-receive-preset]') : null;
+      if (!(receiveBtn instanceof HTMLButtonElement) || !(receiveInput instanceof HTMLInputElement)) return;
+      const days = Number(receiveBtn.dataset.receivePreset);
       if (!Number.isInteger(days) || days < 1) return;
-      dateInput.value = staffShipDayAfter(days);
-      dateInput.dispatchEvent(new Event('change', { bubbles: true }));
-      syncShipPresets();
+      if (receiveOn instanceof HTMLInputElement) receiveOn.checked = true;
+      if (receiveBox instanceof HTMLElement) receiveBox.hidden = false;
+      receiveInput.value = staffShipDayAfter(days);
+      receiveInput.dispatchEvent(new Event('change', { bubbles: true }));
+      syncReceivePresets();
     });
     document.addEventListener('staff-ship-recalc', (event) => {
       if (!(event instanceof CustomEvent)) return;

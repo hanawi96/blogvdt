@@ -130,6 +130,9 @@ export type OrderCostSnapshot = {
   shippingCost: number;
 };
 
+/** Nhãn NL giả cho dòng vốn nhập tay (SP tùy chỉnh) — không bung công thức mẫu. */
+export const CUSTOM_COST_MATERIAL_NAME = 'Chi phí khác';
+
 export function costSnapshotOf(
   lines: ReadonlyArray<{ name: string; productId: number | null; quantity: number; unitCost?: number | null }>,
   costByProduct: ReadonlyMap<number, number>,
@@ -143,8 +146,16 @@ export function costSnapshotOf(
     const overridden = hasLineUnitCostOverride(line);
     const unitCost = resolveLineUnitCost(line, costByProduct);
     if (lineMissingRecipe(line, costByProduct)) missing.push(line.name);
-    const materials =
-      !overridden && line.productId !== null
+    const materials = overridden
+      ? [
+          {
+            name: CUSTOM_COST_MATERIAL_NAME,
+            quantity: line.quantity,
+            unitCost,
+            amount: unitCost * line.quantity,
+          },
+        ]
+      : line.productId !== null
         ? materialsForOrderLine(recipesByProduct?.get(line.productId), line.quantity)
         : undefined;
     goods.push({

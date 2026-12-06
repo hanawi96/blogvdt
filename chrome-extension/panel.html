@@ -40,7 +40,7 @@
       <p class="panel-error" data-form-error hidden role="alert"></p>
       <div class="panel-edit" data-edit-banner hidden>
         <p class="panel-edit-text" data-edit-text>Đang sửa đơn</p>
-        <button type="button" class="btn" data-edit-cancel>Hủy sửa</button>
+        <button type="button" class="panel-edit-cancel" data-edit-cancel>Hủy sửa</button>
       </div>
 
       <div class="edit-switch-modal" data-edit-switch hidden>
@@ -207,7 +207,7 @@
             </div>
 
             <div class="meta-block">
-              <p class="meta-title">Tuỳ chọn đơn</p>
+              <p class="meta-title">Loại đơn hàng</p>
               <div class="presets flag-chips" data-order-flags>
                 <label class="preset" title="Hiện lên đầu danh sách.">
                   <input type="checkbox" data-priority />
@@ -225,6 +225,10 @@
                   <input type="checkbox" data-ship-later />
                   <span>Gửi sau</span>
                 </label>
+                <label class="preset" title="Hiếm dùng. Chưa gửi trước 4 ngày sẽ tự ưu tiên.">
+                  <input type="checkbox" data-receive-by-on />
+                  <span>Hạn nhận</span>
+                </label>
               </div>
               <div class="meta-sub" data-ship-date hidden>
                 <label class="block">
@@ -232,6 +236,13 @@
                   <input class="field" type="date" data-ship-on />
                 </label>
                 <div class="presets mt" data-ship-presets></div>
+              </div>
+              <div class="meta-sub" data-receive-by-box hidden>
+                <label class="block">
+                  <span class="label">Ngày hạn nhận</span>
+                  <input class="field" type="date" data-receive-by />
+                </label>
+                <div class="presets mt" data-receive-presets></div>
               </div>
             </div>
 

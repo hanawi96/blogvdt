@@ -8,6 +8,7 @@ import {
   collectionLabel,
   orderLineSources,
   remainingAfterDeposit,
+  receiveByPill,
   shipLaterPill,
   sourceLabel,
 } from '../../../features/orders/staff';
@@ -110,6 +111,13 @@ const pieces = lines.reduce((sum, line) => sum + line.quantity, 0);
 const sendLater =
   order.shipOn !== null && fulfill === 'unshipped' && order.refused !== 1 && order.status !== 'completed' && order.status !== 'cancelled';
 const laterPill = sendLater && order.shipOn != null ? shipLaterPill(order.shipOn) : null;
+const showReceiveBy =
+  order.receiveBy != null &&
+  fulfill === 'unshipped' &&
+  order.refused !== 1 &&
+  order.status !== 'completed' &&
+  order.status !== 'cancelled';
+const receivePill = showReceiveBy && order.receiveBy != null ? receiveByPill(order.receiveBy) : null;
 const handoff = orderHandoffText(order);
 const statusLabel = isOrderStatus(order.status) ? ORDER_STATUS_LABELS[order.status] : order.status;
 const fulfillLabel =
@@ -182,6 +190,9 @@ const depositLeft =
           )}
           {laterPill && (
             <li><span class="order-ship-later-pill" data-tone={laterPill.tone}>{laterPill.label}</span></li>
+          )}
+          {receivePill && (
+            <li><span class="order-ship-later-pill" data-tone={receivePill.tone}>{receivePill.label}</span></li>
           )}
         </ul>
       </div>

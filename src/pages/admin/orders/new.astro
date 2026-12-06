@@ -7,7 +7,6 @@ import { mutationError } from '../../../features/auth/session';
 import { listStaffDiscountChoices } from '../../../features/discounts/discounts';
 import { createStaffOrder, getOrder } from '../../../features/orders/orders';
 import { orderLineSources, parseStaffCustomer, priceStaffLines, readStaffFlags, readStaffLineInputs, staffFlagForm, type StaffFlagForm, type StaffLineInput } from '../../../features/orders/staff';
-import { isShippingOrderCost, listOrderCosts } from '../../../features/costs/order-costs';
 import { loadCustomerShippingFee, qualifiesFreeShip, shipGroupOf } from '../../../features/shipping/customer-fee';
 import { listStaffPickerProducts, listStaffProductChoices } from '../../../features/products/public';
 import { createDb } from '../../../lib/db/client';
@@ -33,7 +32,6 @@ const pickerIds = new Set(products.map((product) => product.id));
 const editorChoices = [...products, ...keptChoices.filter((choice) => !pickerIds.has(choice.id))];
 
 const discountChoices = await listStaffDiscountChoices(db);
-const shippingCosts = (await listOrderCosts(db)).filter((cost) => cost.active && isShippingOrderCost(cost.name));
 const defaultShippingFeeAmount = await loadCustomerShippingFee(db);
 const defaultShippingFee = defaultShippingFeeAmount > 0 ? groupDigits(String(defaultShippingFeeAmount), 8) : '';
 let formError = '';
@@ -67,6 +65,7 @@ const flagForm: StaffFlagForm = sourceOrder
       lukewarm: false,
       shipLater: false,
       shipOn: '',
+      receiveBy: '',
       shippingFee: defaultShippingFee,
       freeShip: false,
     }
@@ -78,6 +77,7 @@ const flagForm: StaffFlagForm = sourceOrder
       lukewarm: false,
       shipLater: false,
       shipOn: '',
+      receiveBy: '',
       shippingFee: defaultShippingFee,
       freeShip: false,
       depositAmount: '',
@@ -107,6 +107,7 @@ if (Astro.request.method === 'POST') {
   flagForm.lukewarm = read('lukewarm') === 'on';
   flagForm.shipLater = read('shipLater') === 'on';
   flagForm.shipOn = read('shipOn');
+  flagForm.receiveBy = read('receiveBy');
   flagForm.shippingFee = read('shippingFee');
   flagForm.freeShip = read('freeShip') === 'on';
   flagForm.depositAmount = read('depositAmount');
@@ -193,6 +194,9 @@ const editorLines: StaffLineInput[] =
     weight: line.optionLabel ?? '',
     quantity: String(line.quantity),
     note: line.note ?? '',
+    ...(typeof line.unitCost === 'number'
+      ? { custom: '1' as const, unitCost: String(line.unitCost), price: String(line.unitPrice) }
+      : { price: String(line.unitPrice) }),
   }));
 const pageTitle = sourceOrder ? `Nhân bản đơn ${sourceOrder.code}` : 'Thêm đơn';
 const pageLead = sourceOrder
@@ -222,7 +226,6 @@ const pageLead = sourceOrder
     pickerProducts={products}
     pickerCategories={picker.categories}
     discountChoices={discountChoices}
-    shippingCosts={shippingCosts}
     defaultShippingFee={defaultShippingFee}
     quickPaste
     legacyAddress

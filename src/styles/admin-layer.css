@@ -249,7 +249,7 @@
   }
   .editor-sticky {
     position: sticky;
-    top: var(--editor-toolbar-top, 3.75rem);
+    top: calc(var(--admin-mobile-header-h, 0px) + var(--editor-toolbar-top, 3.75rem));
     z-index: 20;
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     background: var(--color-surface);
@@ -1211,7 +1211,7 @@
   }
   .post-bar {
     position: sticky;
-    top: 0;
+    top: var(--admin-mobile-header-h, 0px);
     z-index: 30;
     display: flex;
     flex-wrap: wrap;
@@ -3417,13 +3417,21 @@
     }
   }
   @media (width < 48rem) {
+    .admin-shell {
+      /* Chiều cao thanh menu mobile (toggle 2.75rem + padding). */
+      --admin-mobile-header-h: 3.5rem;
+    }
     .admin-side {
-      position: relative;
+      position: sticky;
+      top: 0;
+      z-index: 45;
       flex-direction: row;
       align-items: center;
       justify-content: space-between;
       gap: 0.5rem;
       padding: 0.375rem 0.5rem;
+      /* Tránh nội dung lọt khi cuộn trên nền trong suốt. */
+      background: var(--color-surface);
     }
     .admin-side-head {
       min-width: 0;
@@ -3453,6 +3461,7 @@
       right: 0.5rem;
       bottom: auto;
       left: auto;
+      z-index: 46;
       width: min(16rem, calc(100vw - 1rem));
     }
   }
@@ -7096,6 +7105,9 @@
   .dash-kpis-5 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .dash-kpis-6 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .dash-kpis-delivery {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -7351,6 +7363,9 @@
     .dash-kpis-5 {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
+    .dash-kpis-6 {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
     .dash-kpis-delivery {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
@@ -7365,12 +7380,20 @@
     .dash-kpis-5 {
       grid-template-columns: repeat(5, minmax(0, 1fr));
     }
+    .dash-kpis-6 {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
     .dash-kpis-delivery {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
     .dash-split {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       align-items: start;
+    }
+  }
+  @media (min-width: 1280px) {
+    .dash-kpis-6 {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
     }
   }
   .staff-order {
@@ -7395,6 +7418,28 @@
     border: 0;
     margin: 0;
     padding: 0;
+  }
+  .staff-flag-grid {
+    display: grid;
+    gap: 0.55rem;
+    margin-top: 0.35rem;
+  }
+  .staff-flag-row {
+    display: grid;
+    gap: 0.55rem;
+    align-items: stretch;
+  }
+  .staff-flag-row-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .staff-flag-row-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .staff-flag-grid .staff-flag {
+    margin-top: 0;
+    height: 100%;
+    align-items: center;
+    padding: 0.55rem 0.75rem;
   }
   .staff-flag {
     display: grid;
@@ -8293,17 +8338,42 @@
     width: 100%;
     margin-top: 0.15rem;
   }
+  .staff-line-actions {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.1rem;
+  }
+  .staff-lines-cart .staff-line-edit,
   .staff-lines-cart .staff-line-remove {
+    display: inline-grid;
+    place-items: center;
     width: 1.75rem;
     height: 1.75rem;
     margin-top: 0.05rem;
+    padding: 0;
     border: 0;
+    border-radius: 0.45rem;
+    background: transparent;
     color: var(--color-muted);
+    cursor: pointer;
   }
+  .staff-lines-cart .staff-line-edit svg,
+  .staff-lines-cart .staff-line-remove svg {
+    width: 1rem;
+    height: 1rem;
+  }
+  .staff-lines-cart .staff-line-edit:hover,
+  .staff-lines-cart .staff-line-edit:focus-visible,
   .staff-lines-cart .staff-line-remove:hover,
   .staff-lines-cart .staff-line-remove:focus-visible {
-    background: transparent;
+    background: color-mix(in oklab, var(--color-ink) 6%, transparent);
     color: var(--color-ink);
+  }
+  .staff-lines-cart .staff-line-edit:focus-visible,
+  .staff-lines-cart .staff-line-remove:focus-visible {
+    outline: 2px solid color-mix(in oklab, var(--color-primary) 45%, transparent);
+    outline-offset: 1px;
   }
   .staff-lines-cart .staff-line-price .staff-money-text {
     color: var(--color-ink);
@@ -9510,6 +9580,13 @@
       gap: 0.15rem 0.7rem;
       margin-top: 0.6rem;
       padding: 0.6rem 0.7rem;
+    }
+    .staff-flag-grid .staff-flag {
+      margin-top: 0;
+    }
+    .staff-flag-row-2,
+    .staff-flag-row-3 {
+      grid-template-columns: 1fr;
     }
     .staff-cart-panel {
       padding: 0.7rem 0.75rem 0.65rem;

@@ -64,6 +64,11 @@ async function loadAllRows(db: AppDb): Promise<AdRow[]> {
   return rows.flatMap((row) => (isAdKind(row.kind) ? [{ ...row, kind: row.kind }] : []));
 }
 
+/** Toàn bộ dòng ads (rate + day) — dùng KPI/PnL gom theo danh sách ngày. */
+export async function listAllAdSpend(db: AppDb): Promise<AdRow[]> {
+  return loadAllRows(db);
+}
+
 // Tổng quảng cáo của kỳ hiện tại và kỳ liền trước (mỗi kỳ `days` ngày).
 export async function adTotals(db: AppDb, now: number, days: number): Promise<{ current: number; previous: number }> {
   const rows = await loadAllRows(db);

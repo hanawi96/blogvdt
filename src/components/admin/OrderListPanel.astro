@@ -2,7 +2,7 @@
 import { orderProfit } from '../../features/costs/order-costs';
 import { CUSTOMER_TIER_LABELS, customerTierOf } from '../../features/orders/customers';
 import { normalizePhone } from '../../features/orders/order';
-import { collectionLabel, remainingAfterDeposit, shipLaterPill, sourceLabel } from '../../features/orders/staff';
+import { collectionLabel, receiveByPill, remainingAfterDeposit, shipLaterPill, sourceLabel } from '../../features/orders/staff';
 import {
   ORDER_QUEUE_MODE_LABELS,
   fulfillStatusOf,
@@ -285,9 +285,17 @@ const canToggleSort = status !== 'shipped';
             order.status !== 'shipped' &&
             order.status !== 'completed' &&
             order.status !== 'cancelled';
-          const laterPill = shipLater && order.shipOn !== null ? shipLaterPill(order.shipOn, listNow) : null;
-          const source = sourceLabel(order.source);
           const fulfill = fulfillStatusOf(order);
+          const laterPill = shipLater && order.shipOn !== null ? shipLaterPill(order.shipOn, listNow) : null;
+          const showReceiveBy =
+            order.receiveBy != null &&
+            order.status !== 'shipped' &&
+            order.status !== 'completed' &&
+            order.status !== 'cancelled' &&
+            fulfill !== 'shipped';
+          const receivePill =
+            showReceiveBy && order.receiveBy != null ? receiveByPill(order.receiveBy, listNow) : null;
+          const source = sourceLabel(order.source);
           const queueMode = orderQueueModeOf(order, listNow);
           const tier = customerTierOf(order.customerOrderCount);
           const firstLine = order.lines[0];
@@ -367,6 +375,9 @@ const canToggleSort = status !== 'shipped';
                 )}
                 {laterPill && (
                   <span class="order-ship-later-pill" data-tone={laterPill.tone}>{laterPill.label}</span>
+                )}
+                {receivePill && (
+                  <span class="order-ship-later-pill" data-tone={receivePill.tone}>{receivePill.label}</span>
                 )}
               </div>
             </td>

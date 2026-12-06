@@ -1,5 +1,5 @@
 import { CART_MAX_LINES, cartSummary } from '../cart/cart';
-import { vnTodayStartMs } from '../../lib/datetime';
+import { vnAddDays, vnTodayParts, vnTodayStartMs, vnYmd } from '../../lib/datetime';
 import { requiresWeight, weightRequiredMessage, type WeightScale } from '../products/weight';
 import type { FieldErrors } from '../../lib/validation/errors';
 import { DEFAULT_PAYMENT_METHOD, isPaymentMethod, paymentLabel, type PaymentMethod } from './payment';
@@ -7,6 +7,9 @@ import { ORDER_HARD_MAX_QUANTITY, orderOptionLabel, readCustomer } from './order
 
 /** Lưu ý gắn từng dòng SP trong đơn (khác ghi chú khách/nội bộ cấp đơn). */
 export const LINE_NOTE_MAX = 160;
+
+/** Số ngày trước hạn nhận để tự gắn ưu tiên nếu chưa gửi hàng. */
+export const RECEIVE_BY_PROMOTE_LEAD_DAYS = 4;
 
 export type StaffPricedLine = {
   productId: number | null;
@@ -51,6 +54,8 @@ export type StoredOrderLine = {
   optionLabel: string | null;
   note: string | null;
   lineTotal: number;
+  /** Giá vốn ghi đè khi dòng tùy chỉnh; thiếu = công thức mẫu. */
+  unitCost?: number;
 };
 
 export type StaffOrderDraft = {
@@ -96,6 +101,8 @@ export type StaffFlags = {
   compensation: boolean;
   lukewarm: boolean;
   shipOn: number | null;
+  /** Hạn muộn nhất khách nhận hàng (00:00 VN); null = không theo dõi. */
+  receiveBy: number | null;
   shippingFee: number;
   /** Tiền cọc khi payState = deposit; doanh thu vẫn là totalPrice. */
   depositAmount: number;
@@ -109,6 +116,7 @@ export type StaffFlagForm = {
   lukewarm: boolean;
   shipLater: boolean;
   shipOn: string;
+  receiveBy: string;
   shippingFee: string;
   freeShip: boolean;
   depositAmount: string;
@@ -192,6 +200,16 @@ export function priceStaffLines(
       if (unitPrice === 'bad') return lineError(index, 'Đơn giá là số từ 0 đến 99.999.999.');
       const lineTotal = lineAmount(unitPrice, quantity);
       if (lineTotal === null) return lineError(index, 'Đơn giá không hợp lệ.');
+      // Giữ vốn tùy chỉnh đã lưu nếu request không gửi lại cờ custom (vd. sửa nhanh overlay).
+      const keptCost =
+        typeof unitCost === 'number'
+          ? unitCost
+          : !custom &&
+              typeof storedLine.unitCost === 'number' &&
+              Number.isInteger(storedLine.unitCost) &&
+              storedLine.unitCost >= 0
+            ? storedLine.unitCost
+            : undefined;
       lines.push({
         productId: storedLine.productId,
         productName: named.name,
@@ -200,7 +218,7 @@ export function priceStaffLines(
         optionLabel: storedLine.optionLabel,
         note,
         lineTotal,
-        ...(typeof unitCost === 'number' ? { unitCost } : {}),
+        ...(typeof keptCost === 'number' ? { unitCost: keptCost } : {}),
       });
       continue;
     }
@@ -289,6 +307,7 @@ export function readStaffFlags(input: {
   lukewarm?: string;
   shipLater: string;
   shipOn: string;
+  receiveBy?: string;
   shippingFee: string;
   freeShip: string;
   depositAmount?: string;
@@ -304,6 +323,12 @@ export function readStaffFlags(input: {
   if (priority && lukewarm) return { ok: false, error: 'Đơn ưu tiên và hời hợt không chọn cùng lúc.' };
   const shipOn = shipLater ? parseShipDay(input.shipOn) : null;
   if (shipLater && shipOn === null) return { ok: false, error: 'Chọn ngày dự kiến gửi.' };
+  const receiveRaw = (input.receiveBy ?? '').trim();
+  let receiveBy: number | null = null;
+  if (receiveRaw) {
+    receiveBy = parseShipDay(receiveRaw);
+    if (receiveBy === null) return { ok: false, error: 'Ngày hạn nhận không hợp lệ.' };
+  }
   const compensation = checked(input.compensation);
   if (compensation && pay.value === 'deposit') return { ok: false, error: 'Đơn gửi bù không dùng cọc trước.' };
   const freeShip = checked(input.freeShip);
@@ -325,6 +350,7 @@ export function readStaffFlags(input: {
       compensation,
       lukewarm,
       shipOn,
+      receiveBy,
       shippingFee,
       depositAmount,
     },
@@ -353,6 +379,7 @@ export function staffFlagForm(order: {
   compensation: number;
   lukewarm?: number | null;
   shipOn: number | null;
+  receiveBy?: number | null;
   shippingFee: number;
   shippingCost: number;
   depositAmount?: number | null;
@@ -371,6 +398,7 @@ export function staffFlagForm(order: {
     lukewarm: order.lukewarm === 1,
     shipLater: order.shipOn !== null,
     shipOn: order.shipOn === null ? '' : formatShipDay(order.shipOn),
+    receiveBy: order.receiveBy == null ? '' : formatShipDay(order.receiveBy),
     shippingFee: order.shippingFee > 0 ? String(order.shippingFee) : '',
     freeShip: order.shippingFee === 0 && order.shippingCost > 0,
     depositAmount: deposit > 0 ? String(deposit) : '',
@@ -411,7 +439,44 @@ export function shipLaterPill(
   return { tone: 'due', label: `Đến hạn ${day}` };
 }
 
+/** Mốc 00:00 VN: hạn nhận − lead ngày (tự ưu tiên từ ngày này). */
+export function receiveByPromoteOnMs(receiveBy: number): number | null {
+  if (!Number.isFinite(receiveBy)) return null;
+  const day = formatShipDay(receiveBy);
+  const [year, month, date] = day.split('-').map(Number);
+  if (![year, month, date].every((value) => Number.isInteger(value) && value > 0)) return null;
+  const promote = vnAddDays({ year: year!, month: month!, day: date! }, -RECEIVE_BY_PROMOTE_LEAD_DAYS);
+  const ms = Date.parse(`${vnYmd(promote)}T00:00:00+07:00`);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/** Đã tới/ngày mốc tự ưu tiên theo hạn nhận. */
+export function isReceiveByPromoteDue(receiveBy: number | null | undefined, now = Date.now()): boolean {
+  if (receiveBy == null) return false;
+  const promoteOn = receiveByPromoteOnMs(receiveBy);
+  if (promoteOn === null) return false;
+  return vnTodayStartMs(now) >= promoteOn;
+}
+
+/** Badge list: hạn nhận hàng của khách. */
+export function receiveByPill(
+  receiveBy: number,
+  now = Date.now(),
+): { tone: 'hold' | 'due'; label: string } {
+  const day = formatShipLabel(receiveBy);
+  if (isReceiveByPromoteDue(receiveBy, now)) return { tone: 'due', label: `Nhận ≤ ${day}` };
+  return { tone: 'hold', label: `Nhận ≤ ${day}` };
+}
+
+/** YYYY-MM-DD tối thiểu cho ô hạn nhận (hôm nay VN). */
+export function receiveByMinYmd(now = Date.now()): string {
+  return vnYmd(vnTodayParts(now));
+}
+
 export const STAFF_SHIP_DAY_PRESETS = [10, 15, 20, 25, 30, 45, 60] as const;
+
+/** Chip chọn nhanh hạn nhận hàng (hiếm dùng — UI ẩn mặc định). */
+export const STAFF_RECEIVE_BY_DAY_PRESETS = [7, 8, 9, 10] as const;
 
 // Ngày dự kiến gửi = hôm nay (giờ VN) + N ngày, dạng YYYY-MM-DD cho input type=date.
 export function staffShipDayAfter(days: number, now = Date.now()): string {

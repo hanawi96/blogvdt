@@ -1,6 +1,5 @@
 ---
 import AdminLayout from '../../layouts/AdminLayout.astro';
-import AdminPlusIcon from '../../components/admin/AdminPlusIcon.astro';
 import DashboardTrendCharts from '../../components/admin/DashboardTrendCharts.svelte';
 import { getDashboardOverview } from '../../features/dashboard/stats';
 import { createDb } from '../../lib/db/client';
@@ -24,12 +23,6 @@ try {
 
 <AdminLayout title="Tổng quan">
   <p slot="lead">Số liệu vận hành theo kỳ đã chọn.</p>
-  <div slot="action" class="dash-quick">
-    <a class="btn btn-primary" href={routes.adminPostNew}><AdminPlusIcon />Viết bài</a>
-    {admin && <a class="btn" href={routes.adminProductNew}><AdminPlusIcon />Thêm sản phẩm</a>}
-    {admin && <a class="btn" href={routes.adminOrders}>Đơn hàng</a>}
-    <a class="btn" href={routes.home} target="_blank" rel="noopener">Xem website</a>
-  </div>
   {loadError && <p class="error-text" role="alert">{loadError}</p>}
   {
     dashboard && (

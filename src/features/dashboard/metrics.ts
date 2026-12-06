@@ -315,6 +315,8 @@ export type DashboardKpi = {
   costedOrders: number;
   /** Lãi ròng TB / đơn đã có đủ chi phí (cùng mẫu số với POS). */
   avgProfit: number;
+  /** Chi phí quảng cáo theo ngày lịch VN trong kỳ (cùng công thức PnL). */
+  adSpend: number;
   /** Theo `shipped_at` trong kỳ: đã gửi / không nhận / giao thành công. */
   delivery: DashboardDeliveryKpi;
   deltas: {
@@ -322,6 +324,8 @@ export type DashboardKpi = {
     revenue: { text: string; tone: DeltaTone };
     profit: { text: string; tone: DeltaTone };
     avgProfit: { text: string; tone: DeltaTone };
+    /** Tăng chi phí ads = xấu (invert). */
+    adSpend: { text: string; tone: DeltaTone };
     sold: { text: string; tone: DeltaTone };
   };
 };

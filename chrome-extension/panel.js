@@ -78,6 +78,10 @@
   const shipDateBox = document.querySelector('[data-ship-date]');
   const shipOnEl = document.querySelector('[data-ship-on]');
   const shipPresetsEl = document.querySelector('[data-ship-presets]');
+  const receiveByOnEl = document.querySelector('[data-receive-by-on]');
+  const receiveByBox = document.querySelector('[data-receive-by-box]');
+  const receiveByEl = document.querySelector('[data-receive-by]');
+  const receivePresetsEl = document.querySelector('[data-receive-presets]');
   const shipFeeEl = document.querySelector('[data-ship-fee]');
   const freeShipEl = document.querySelector('[data-free-ship]');
   const shipNoteEl = document.querySelector('[data-ship-note]');
@@ -124,6 +128,8 @@
   let pendingQty = 1;
   let pendingNote = '';
   let extraOpen = false;
+  /** Đồng bộ STAFF_MAX_LINES / CART_MAX_LINES phía server. */
+  const CART_MAX_LINES = 8;
   /** @type {Array<{key: string, productId: number, name: string, weight: string, quantity: number, note: string, unitPrice: number, categorySlug: string, coverUrl?: string, custom?: boolean, unitCost?: number}>} */
   let cart = [];
   let defaultShipFee = '';
@@ -278,6 +284,10 @@
       lukewarm: lukewarmEl instanceof HTMLInputElement && lukewarmEl.checked,
       shipLater: shipLaterEl instanceof HTMLInputElement && shipLaterEl.checked,
       shipOn: shipOnEl instanceof HTMLInputElement ? shipOnEl.value : '',
+      receiveBy:
+        receiveByOnEl instanceof HTMLInputElement && receiveByOnEl.checked && receiveByEl instanceof HTMLInputElement
+          ? receiveByEl.value
+          : '',
       shippingFee: shipFeeEl instanceof HTMLInputElement ? shipFeeEl.value : '',
       freeShip: freeShipEl instanceof HTMLInputElement && freeShipEl.checked,
       depositAmount: depositAmount instanceof HTMLInputElement ? depositAmount.value : '',
@@ -294,6 +304,7 @@
     if (String(payload.orderTotal || '').replace(/\D/g, '')) return true;
     if (String(payload.discountCode || '').trim() || String(payload.discountExtra || '').replace(/\D/g, '')) return true;
     if (payload.priority || payload.compensation || payload.lukewarm || payload.shipLater || payload.freeShip) return true;
+    if (String(payload.receiveBy || '').trim()) return true;
     return false;
   }
 
@@ -370,6 +381,8 @@
       }
       if (depositAmount instanceof HTMLInputElement) depositAmount.value = '';
       if (shipOnEl instanceof HTMLInputElement) shipOnEl.value = '';
+      if (receiveByEl instanceof HTMLInputElement) receiveByEl.value = '';
+      if (receiveByOnEl instanceof HTMLInputElement) receiveByOnEl.checked = false;
       if (legacyInput instanceof HTMLInputElement) legacyInput.value = '';
       closeLegacyList();
       setLegacyHint('');
@@ -381,6 +394,7 @@
         lukewarm: false,
         shipLater: false,
         shipOn: '',
+        receiveBy: '',
         freeShip: false,
         shippingFee: defaultShipFee || '',
         depositAmount: '',
@@ -450,6 +464,7 @@
         lukewarm: Boolean(draft.lukewarm),
         shipLater: Boolean(draft.shipLater),
         shipOn: draft.shipOn || '',
+        receiveBy: draft.receiveBy || '',
         freeShip: Boolean(draft.freeShip),
         shippingFee: draft.shippingFee || '',
         depositAmount: draft.depositAmount || '',
@@ -787,6 +802,9 @@
     if (lukewarmEl instanceof HTMLInputElement) lukewarmEl.checked = Boolean(flags.lukewarm);
     if (shipLaterEl instanceof HTMLInputElement) shipLaterEl.checked = Boolean(flags.shipLater);
     if (shipOnEl instanceof HTMLInputElement) shipOnEl.value = String(flags.shipOn || '');
+    const receiveBy = String(flags.receiveBy || '');
+    if (receiveByEl instanceof HTMLInputElement) receiveByEl.value = receiveBy;
+    if (receiveByOnEl instanceof HTMLInputElement) receiveByOnEl.checked = Boolean(receiveBy);
     if (freeShipEl instanceof HTMLInputElement) freeShipEl.checked = Boolean(flags.freeShip);
     if (shipFeeEl instanceof HTMLInputElement) {
       shipFeeEl.value = flags.freeShip ? '' : groupDigits(String(flags.shippingFee || ''), 8);
@@ -797,6 +815,7 @@
     }
     show(depositBox, pay === 'deposit');
     show(shipDateBox, Boolean(flags.shipLater));
+    show(receiveByBox, Boolean(receiveBy));
   }
 
   function loadOrderIntoForm(order) {
@@ -815,8 +834,10 @@
       const name = String(line.productName || '');
       const categorySlug = String(line.categorySlug || '');
       const catalog = products.find((item) => Number(item.id) === productId);
-      return {
-        key: `${productId || index}|${weight}|${note}`,
+      const custom = Boolean(line.custom) || (line.unitCost != null && line.unitCost !== '');
+      const unitCost = custom ? Math.max(0, Number(line.unitCost) || 0) : undefined;
+      const row = {
+        key: '',
         productId: Number.isInteger(productId) ? productId : 0,
         name,
         weight,
@@ -825,7 +846,10 @@
         unitPrice,
         categorySlug,
         coverUrl: String(catalog?.coverUrl || line.coverUrl || ''),
+        ...(custom ? { custom: true, unitCost: unitCost ?? 0 } : {}),
       };
+      row.key = cartLineKey(row, index);
+      return row;
     });
     closePickPanel();
     renderCart();
@@ -1148,6 +1172,16 @@
     const day = Number(parts.find((part) => part.type === 'day')?.value);
     const next = new Date(Date.UTC(year, month - 1, day + Math.max(1, days)));
     return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}-${String(next.getUTCDate()).padStart(2, '0')}`;
+  }
+
+  /** YYYY-MM-DD hôm nay giờ VN — min cho ô hạn nhận. */
+  function staffTodayYmd() {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
   }
 
   function scaleOf(product) {
@@ -1944,12 +1978,50 @@
     if (Number.isInteger(editIndex) && editIndex !== null && editIndex >= 0 && editIndex < cart.length) {
       cart[editIndex] = { ...cart[editIndex], ...line, coverUrl: cart[editIndex].coverUrl || line.coverUrl };
     } else {
+      if (cart.length >= CART_MAX_LINES) {
+        setFormError(`Một đơn tối đa ${CART_MAX_LINES} mẫu.`);
+        return;
+      }
       cart.push(line);
     }
     unlockOrderTotal();
     renderCart();
     paintPay();
     scheduleDraftSave();
+  }
+
+  /** Sao chép dòng giỏ thành dòng độc lập ngay bên dưới — giữ tùy chỉnh/giá vốn nếu có. */
+  function duplicateCartLine(index) {
+    const line = cart[index];
+    if (!line) return false;
+    if (cart.length >= CART_MAX_LINES) {
+      setFormError(`Một đơn tối đa ${CART_MAX_LINES} mẫu.`);
+      return false;
+    }
+    const copy = {
+      productId: line.productId,
+      name: line.name,
+      weight: line.weight,
+      quantity: line.quantity,
+      note: line.note,
+      unitPrice: line.unitPrice,
+      categorySlug: line.categorySlug || '',
+      coverUrl: line.coverUrl || '',
+      key: '',
+      ...(line.custom
+        ? { custom: true, unitCost: Math.max(0, Number(line.unitCost) || 0) }
+        : {}),
+    };
+    copy.key = cartLineKey(copy, index + 1);
+    cart.splice(index + 1, 0, copy);
+    cartEdit = null;
+    setFormError('');
+    unlockOrderTotal();
+    renderCart();
+    renderPickList();
+    paintPay();
+    scheduleDraftSave();
+    return true;
   }
 
   /** @type {{ index: number, field: 'qty' | 'note' | 'weight', extraOpen?: boolean } | null} */
@@ -2056,7 +2128,17 @@
               </div>
               <div class="cart-sub">${subHtml}</div>
             </div>
-            <button type="button" class="cart-remove" data-cart-remove>Xóa</button>
+            <div class="cart-actions">
+              <button type="button" class="cart-edit" data-cart-edit title="Sửa sản phẩm" aria-label="Sửa sản phẩm">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              </button>
+              <button type="button" class="cart-dup" data-cart-dup title="Nhân bản dòng này" aria-label="Nhân bản dòng này">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              </button>
+              <button type="button" class="cart-remove" data-cart-remove title="Xóa dòng" aria-label="Xóa dòng">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+              </button>
+            </div>
           </div>
           ${editingWeight && product ? renderCartWeightEditor(line, product) : ''}
           <div class="cart-controls">
@@ -2149,15 +2231,13 @@
     // Giống admin: đổi giỏ thì tổng tự tính lại; chỉ giữ số gõ tay khi đang khóa.
     if (locked && orderTotal instanceof HTMLInputElement) {
       const shown = moneyOf(orderTotal.value);
+      // Tổng thu > tạm tính: không giảm thêm (ô Giảm thêm phải trống, không giữ số cũ).
       if (shown > subtotal) extra = 0;
       else extra = Math.max(0, room - shown);
     } else if (orderTotal instanceof HTMLInputElement) {
       orderTotal.value = room - extra > 0 ? groupDigits(String(room - extra), 9) : '';
     }
-    if (
-      discountExtra instanceof HTMLInputElement &&
-      !(locked && orderTotal instanceof HTMLInputElement && moneyOf(orderTotal.value) > subtotal)
-    ) {
+    if (discountExtra instanceof HTMLInputElement) {
       discountExtra.value = extra > 0 ? groupDigits(String(extra), 8) : '';
     }
     const goods = Math.max(0, room - extra);
@@ -2469,6 +2549,17 @@
     }
   }
 
+  function openCartLineEditor(index) {
+    const line = cart[index];
+    if (!line) return;
+    const product = cartLineProduct(line);
+    if (!product) {
+      setFormError('Không tìm thấy mẫu gốc của dòng này. Chọn lại sản phẩm.');
+      return;
+    }
+    openCustomModal(product, index);
+  }
+
   function openCustomModal(product, editIndex = null) {
     if (!product) return;
     closePickPanel();
@@ -2479,6 +2570,7 @@
     const scale = scaleOf(product);
     const extras = scale.extras || [];
     const chips = scale.chips || [];
+    const editing = existing != null;
     customDraft = {
       product,
       editIndex: Number.isInteger(editIndex) ? editIndex : null,
@@ -2487,10 +2579,13 @@
       note: existing ? String(existing.note || '') : '',
       name: existing ? String(existing.name || product.name) : String(product.name || ''),
       price: groupDigits(String(existing ? existing.unitPrice : applyWeightPrice(product.price, weight)), 8),
-      unitCost: existing && existing.custom ? groupDigits(String(existing.unitCost ?? ''), 8) : baseCost,
+      unitCost:
+        existing && existing.custom ? groupDigits(String(existing.unitCost ?? ''), 8) : baseCost,
       extraOpen: Boolean(weight && extras.includes(weight) && !chips.includes(weight)),
     };
     const els = customModalEls();
+    const title = document.getElementById('custom-modal-title');
+    if (title instanceof HTMLElement) title.textContent = editing ? 'Sửa sản phẩm' : 'Sản phẩm tùy chỉnh';
     if (els.base instanceof HTMLElement) els.base.textContent = `Mẫu gốc: ${product.name}`;
     if (els.name instanceof HTMLInputElement) els.name.value = customDraft.name;
     if (els.price instanceof HTMLInputElement) els.price.value = customDraft.price;
@@ -2498,7 +2593,7 @@
     if (els.qty instanceof HTMLInputElement) els.qty.value = String(customDraft.qty);
     if (els.note instanceof HTMLInputElement) els.note.value = customDraft.note;
     if (els.submit instanceof HTMLButtonElement) {
-      els.submit.textContent = customDraft.editIndex != null ? 'Cập nhật dòng' : 'Thêm vào đơn';
+      els.submit.textContent = editing ? 'Cập nhật dòng' : 'Thêm vào đơn';
     }
     setCustomError('');
     renderCustomWeightUi();
@@ -2798,9 +2893,16 @@
         scheduleDraftSave();
         return;
       }
+      if (event.target instanceof Element && event.target.closest('[data-cart-dup]')) {
+        duplicateCartLine(index);
+        return;
+      }
+      if (event.target instanceof Element && event.target.closest('[data-cart-edit]')) {
+        openCartLineEditor(index);
+        return;
+      }
       if (event.target instanceof Element && event.target.closest('[data-cart-edit-custom]')) {
-        const product = cartLineProduct(line);
-        if (product && line.custom) openCustomModal(product, index);
+        openCartLineEditor(index);
         return;
       }
       if (event.target instanceof Element && event.target.closest('[data-cart-edit-qty]')) {
@@ -2927,6 +3029,15 @@
   }
 
   function bindMeta() {
+    const syncReceivePresets = () => {
+      if (!(receiveByEl instanceof HTMLInputElement) || !(receivePresetsEl instanceof HTMLElement)) return;
+      for (const button of receivePresetsEl.querySelectorAll('[data-receive-preset]')) {
+        if (!(button instanceof HTMLElement)) continue;
+        const days = Number(button.dataset.receivePreset);
+        const match = Number.isInteger(days) && receiveByEl.value === staffShipDayAfter(days);
+        button.setAttribute('aria-pressed', match ? 'true' : 'false');
+      }
+    };
     const syncFlags = () => {
       const pay = document.querySelector('input[name="payState"]:checked');
       const depositOn = pay instanceof HTMLInputElement && pay.value === 'deposit';
@@ -2935,6 +3046,9 @@
       const lukewarmOn = lukewarmEl instanceof HTMLInputElement && lukewarmEl.checked;
       const priorityOn = priorityEl instanceof HTMLInputElement && priorityEl.checked;
       show(shipDateBox, later);
+      const receiveOn = receiveByOnEl instanceof HTMLInputElement && receiveByOnEl.checked;
+      show(receiveByBox, receiveOn);
+      if (!receiveOn && receiveByEl instanceof HTMLInputElement) receiveByEl.value = '';
       if (priorityOn && lukewarmEl instanceof HTMLInputElement) lukewarmEl.checked = false;
       if (priorityOn && shipLaterEl instanceof HTMLInputElement) shipLaterEl.checked = false;
       if (lukewarmOn && priorityEl instanceof HTMLInputElement) priorityEl.checked = false;
@@ -2951,6 +3065,7 @@
       if (lukewarmEl instanceof HTMLInputElement) {
         lukewarmEl.disabled = priorityEl instanceof HTMLInputElement && priorityEl.checked && !lukewarmEl.checked;
       }
+      syncReceivePresets();
       paintPay();
     };
     payStatesEl?.addEventListener('change', syncFlags);
@@ -2958,6 +3073,7 @@
     priorityEl?.addEventListener('change', syncFlags);
     lukewarmEl?.addEventListener('change', syncFlags);
     shipLaterEl?.addEventListener('change', syncFlags);
+    receiveByOnEl?.addEventListener('change', syncFlags);
     freeShipEl?.addEventListener('change', () => paintPay({ syncFreeShip: false }));
     shipFeeEl?.addEventListener('input', () => {
       if (shipFeeEl instanceof HTMLInputElement) shipFeeEl.value = groupDigits(shipFeeEl.value);
@@ -2973,9 +3089,25 @@
       if (!Number.isInteger(days)) return;
       shipOnEl.value = staffShipDayAfter(days);
     });
+    receivePresetsEl?.addEventListener('click', (event) => {
+      const button = event.target instanceof Element ? event.target.closest('[data-receive-preset]') : null;
+      if (!(button instanceof HTMLElement) || !(receiveByEl instanceof HTMLInputElement)) return;
+      const days = Number(button.dataset.receivePreset);
+      if (!Number.isInteger(days)) return;
+      if (receiveByOnEl instanceof HTMLInputElement) receiveByOnEl.checked = true;
+      show(receiveByBox, true);
+      receiveByEl.value = staffShipDayAfter(days);
+      syncReceivePresets();
+      scheduleDraftSave();
+    });
+    receiveByEl?.addEventListener('change', () => {
+      syncReceivePresets();
+      scheduleDraftSave();
+    });
   }
 
   function renderMeta(data) {
+    if (receiveByEl instanceof HTMLInputElement) receiveByEl.min = staffTodayYmd();
     if (payStatesEl instanceof HTMLElement) {
       payStatesEl.innerHTML = (data.payStates || [])
         .map(
@@ -2993,6 +3125,12 @@
     if (shipPresetsEl instanceof HTMLElement) {
       shipPresetsEl.innerHTML = (data.shipDayPresets || [])
         .map((days) => `<button type="button" class="preset" data-ship-preset="${days}"><span>${days} ngày</span></button>`)
+        .join('');
+    }
+    if (receivePresetsEl instanceof HTMLElement) {
+      const presets = Array.isArray(data.receiveByDayPresets) ? data.receiveByDayPresets : [7, 8, 9, 10];
+      receivePresetsEl.innerHTML = presets
+        .map((days) => `<button type="button" class="preset" data-receive-preset="${days}"><span>${days} ngày</span></button>`)
         .join('');
     }
     if (discountCode instanceof HTMLSelectElement) {
@@ -3015,6 +3153,9 @@
     }
     show(depositBox, false);
     show(shipDateBox, false);
+    show(receiveByBox, false);
+    if (receiveByOnEl instanceof HTMLInputElement) receiveByOnEl.checked = false;
+    if (receiveByEl instanceof HTMLInputElement) receiveByEl.value = '';
     paintPay();
   }
 
@@ -3089,6 +3230,10 @@
       lukewarm: lukewarmEl instanceof HTMLInputElement && lukewarmEl.checked,
       shipLater: shipLaterEl instanceof HTMLInputElement && shipLaterEl.checked,
       shipOn: shipOnEl instanceof HTMLInputElement ? shipOnEl.value : '',
+      receiveBy:
+        receiveByOnEl instanceof HTMLInputElement && receiveByOnEl.checked && receiveByEl instanceof HTMLInputElement
+          ? receiveByEl.value
+          : '',
       shippingFee: shipFeeEl instanceof HTMLInputElement ? shipFeeEl.value : '',
       freeShip: freeShipEl instanceof HTMLInputElement && freeShipEl.checked,
       depositAmount: depositAmount instanceof HTMLInputElement ? depositAmount.value : '',

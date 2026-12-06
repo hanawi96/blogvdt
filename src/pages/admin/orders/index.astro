@@ -6,7 +6,7 @@ import { mutationError } from '../../../features/auth/session';
 import { orderCreatedRange } from '../../../features/orders/order';
 import OrderListPanel from '../../../components/admin/OrderListPanel.astro';
 import OrderPeriodSummary from '../../../components/admin/OrderPeriodSummary.astro';
-import { deleteOrder, listOrderDayBuckets, listOrders, listTheTenTagNotes, openDuplicatePhoneOrderCount, openLukewarmCount, openShipIssueCount, ORDER_TAG_THE_TEN, orderAdminQuery, orderListDupPhones, orderListPayment, orderListSort, orderListSource, orderListStatus, orderListTag, orderPanelQuery, pendingUnshippedSummary, updateOrderLukewarm, updateOrderPriority, updateOrderQueueMode, type OrderDayBucket, type OrderTagNote } from '../../../features/orders/orders';
+import { deleteOrder, listOrderDayBuckets, listOrders, listTheTenTagNotes, openDuplicatePhoneOrderCount, openLukewarmCount, openShipIssueCount, ORDER_TAG_THE_TEN, orderAdminQuery, orderListDupPhones, orderListPayment, orderListSort, orderListSource, orderListStatus, orderListTag, orderPanelQuery, pendingUnshippedSummary, promoteOrdersByReceiveBy, updateOrderLukewarm, updateOrderPriority, updateOrderQueueMode, type OrderDayBucket, type OrderTagNote } from '../../../features/orders/orders';
 import { ORDER_PAYMENT_FILTERS } from '../../../features/orders/payment';
 import {
   loadOrderPeriodStats,
@@ -173,6 +173,8 @@ if (Astro.request.method === 'POST') {
   }
 }
 const db = createDb(getDbBinding());
+// Catch-up hạn nhận → ưu tiên (cron là nguồn chính).
+void promoteOrdersByReceiveBy(db).catch(() => undefined);
 let result: Awaited<ReturnType<typeof listOrders>> | null = null;
 let dayBuckets: OrderDayBucket[] = [];
 let theTenTags: OrderTagNote[] = [];

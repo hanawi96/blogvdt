@@ -4,6 +4,7 @@ import type { AppDb } from '../../lib/db/client';
 import { routes } from '../../lib/routes';
 import { media, orderItems, orders, posts, products } from '../../lib/db/schema';
 import { provinceLabel } from '../address/provinces';
+import { adSpendFor, listAllAdSpend, type AdRow } from '../costs/ads';
 import { notTrashed } from '../posts/visibility';
 import { sourceLabel } from '../orders/staff';
 import {
@@ -460,7 +461,21 @@ async function loadBreakdown(db: AppDb, start: number): Promise<DashboardBreakdo
   return { provinces, sources, topProducts: productRanks.topProducts, leastProducts: productRanks.leastProducts };
 }
 
-function buildKpi(raw: Awaited<ReturnType<typeof loadPeriodKpi>>): DashboardKpi {
+function periodAdSpend(
+  rows: ReadonlyArray<Pick<AdRow, 'kind' | 'day' | 'amount'>>,
+  currentDays: readonly string[],
+  previousDays: readonly string[],
+): { current: number; previous: number } {
+  return {
+    current: adSpendFor(currentDays, rows),
+    previous: adSpendFor(previousDays, rows),
+  };
+}
+
+function buildKpi(
+  raw: Awaited<ReturnType<typeof loadPeriodKpi>>,
+  ads: { current: number; previous: number },
+): DashboardKpi {
   const delivered = Math.max(0, raw.curShipped - raw.curRefused);
   const avgProfit = averageValue(raw.curProfit, raw.curCosted);
   const prevAvgProfit = averageValue(raw.prevProfit, raw.prevCosted);
@@ -471,6 +486,7 @@ function buildKpi(raw: Awaited<ReturnType<typeof loadPeriodKpi>>): DashboardKpi 
     sold: raw.curSold,
     costedOrders: raw.curCosted,
     avgProfit,
+    adSpend: ads.current,
     delivery: {
       shipped: raw.curShipped,
       refused: raw.curRefused,
@@ -484,6 +500,7 @@ function buildKpi(raw: Awaited<ReturnType<typeof loadPeriodKpi>>): DashboardKpi 
       revenue: describeDelta(percentChange(raw.curRevenue, raw.prevRevenue)),
       profit: describeDelta(percentChange(raw.curProfit, raw.prevProfit)),
       avgProfit: describeDelta(percentChange(avgProfit, prevAvgProfit)),
+      adSpend: describeDelta(percentChange(ads.current, ads.previous), true),
       sold: describeDelta(percentChange(raw.curSold, raw.prevSold)),
     },
   };
@@ -513,6 +530,7 @@ export async function getDashboardOverview(db: AppDb, options: { admin: boolean;
     kpi30,
     kpi60,
     kpi90,
+    adRows,
     dailyRows,
     dailySoldRows,
     hourlyRows,
@@ -528,6 +546,7 @@ export async function getDashboardOverview(db: AppDb, options: { admin: boolean;
     loadPeriodKpi(db, dayWins['30'].currentStart, dayWins['30'].previousStart),
     loadPeriodKpi(db, dayWins['60'].currentStart, dayWins['60'].previousStart),
     loadPeriodKpi(db, dayWins['90'].currentStart, dayWins['90'].previousStart),
+    listAllAdSpend(db),
     loadDailySeries(db, widestPreviousStart),
     loadDailySoldSeries(db, widestPreviousStart),
     loadHourlySeries(db, winToday.previousStart),
@@ -539,15 +558,21 @@ export async function getDashboardOverview(db: AppDb, options: { admin: boolean;
     loadBreakdown(db, dayWins['90'].currentStart),
   ]);
 
+  const adsToday = periodAdSpend(adRows, [winToday.currentDay], [winToday.previousDay]);
+  const ads7 = periodAdSpend(adRows, dayWins['7'].currentDays, dayWins['7'].previousDays);
+  const ads30 = periodAdSpend(adRows, dayWins['30'].currentDays, dayWins['30'].previousDays);
+  const ads60 = periodAdSpend(adRows, dayWins['60'].currentDays, dayWins['60'].previousDays);
+  const ads90 = periodAdSpend(adRows, dayWins['90'].currentDays, dayWins['90'].previousDays);
+
   return {
     admin: true as const,
     days: OVERVIEW_DAYS,
     kpis: {
-      today: buildKpi(kpiToday),
-      '7': buildKpi(kpi7),
-      '30': buildKpi(kpi30),
-      '60': buildKpi(kpi60),
-      '90': buildKpi(kpi90),
+      today: buildKpi(kpiToday, adsToday),
+      '7': buildKpi(kpi7, ads7),
+      '30': buildKpi(kpi30, ads30),
+      '60': buildKpi(kpi60, ads60),
+      '90': buildKpi(kpi90, ads90),
     } satisfies Record<ChartRange, DashboardKpi>,
     charts: {
       today: buildTodayChart(winToday, hourlyRows, hourlySoldRows),

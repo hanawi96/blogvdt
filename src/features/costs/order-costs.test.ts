@@ -166,7 +166,13 @@ describe('ảnh chụp chi phí lúc đặt', () => {
     expect(shot.missing).toEqual([]);
     expect(shot.costGoods).toBe(95000);
     expect(shot.goods).toEqual([
-      { name: 'Vòng A + bi bạc', quantity: 1, unitCost: 55000, amount: 55000 },
+      {
+        name: 'Vòng A + bi bạc',
+        quantity: 1,
+        unitCost: 55000,
+        amount: 55000,
+        materials: [{ name: 'Chi phí khác', quantity: 1, unitCost: 55000, amount: 55000 }],
+      },
       {
         name: 'Vòng trơn',
         quantity: 1,

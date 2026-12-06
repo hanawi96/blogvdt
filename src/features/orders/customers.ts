@@ -314,6 +314,9 @@ export type CustomerLookupLine = {
   weightScale: WeightScale;
   chips: string[];
   extras: string[];
+  /** true khi dòng lưu giá vốn ghi đè (SP tùy chỉnh). */
+  custom?: boolean;
+  unitCost?: number;
 };
 
 export type CustomerPhoneLookup = {
@@ -362,8 +365,11 @@ function linePayload(
   quantity: number,
   note: string | null | undefined,
   weightScaleRaw: unknown,
+  unitCost?: number | null,
 ): CustomerLookupLine {
   const weightScale = readWeightScale(weightScaleRaw);
+  const cost =
+    typeof unitCost === 'number' && Number.isInteger(unitCost) && unitCost >= 0 ? unitCost : undefined;
   return {
     productId,
     productName,
@@ -373,6 +379,7 @@ function linePayload(
     weightScale,
     chips: [...weightChips(weightScale)],
     extras: [...weightExtras(weightScale)],
+    ...(cost !== undefined ? { custom: true, unitCost: cost } : {}),
   };
 }
 
@@ -394,6 +401,7 @@ async function lookupRecentLines(
       quantity: orderItems.quantity,
       optionLabel: orderItems.optionLabel,
       note: orderItems.note,
+      unitCost: orderItems.unitCost,
       weightScale: productCategories.weightScale,
     })
     .from(orderItems)
@@ -403,7 +411,15 @@ async function lookupRecentLines(
     .orderBy(asc(orderItems.sortOrder), asc(orderItems.id));
   if (itemRows.length > 0) {
     return itemRows.map((row) =>
-      linePayload(row.productId, row.productName, row.optionLabel, row.quantity, row.note, row.weightScale),
+      linePayload(
+        row.productId,
+        row.productName,
+        row.optionLabel,
+        row.quantity,
+        row.note,
+        row.weightScale,
+        row.unitCost,
+      ),
     );
   }
   let weightScaleRaw: unknown = 'baby';

@@ -28,6 +28,12 @@ function asString(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }
 
+function asMoneyString(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 0) return String(value);
+  return '';
+}
+
 function asBool(value: unknown): boolean {
   return value === true || value === 'on' || value === '1';
 }
@@ -38,16 +44,16 @@ function readLines(raw: unknown): StaffLineInput[] | null {
   for (const [index, item] of raw.entries()) {
     if (!item || typeof item !== 'object') return null;
     const row = item as Record<string, unknown>;
+    const custom = row.custom === true || row.custom === '1' || row.custom === 'on';
     lines.push({
       slot: asString(row.slot) || `ext-${index}`,
-      productId: asString(row.productId),
+      productId: row.productId == null ? '' : String(row.productId),
       weight: asString(row.weight),
       quantity: asString(row.quantity),
-      price: asString(row.price),
+      price: asMoneyString(row.price),
       name: asString(row.name),
       note: asString(row.note),
-      custom: row.custom === true || row.custom === '1' || row.custom === 'on' ? '1' : '',
-      unitCost: asString(row.unitCost),
+      ...(custom ? { custom: '1', unitCost: asMoneyString(row.unitCost) } : {}),
     });
   }
   return lines;
@@ -89,6 +95,7 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
     lukewarm: asBool(body.lukewarm) ? 'on' : '',
     shipLater: asBool(body.shipLater) ? 'on' : '',
     shipOn: asString(body.shipOn),
+    receiveBy: asString(body.receiveBy),
     shippingFee: asString(body.shippingFee),
     freeShip: asBool(body.freeShip) ? 'on' : '',
     depositAmount: asString(body.depositAmount),

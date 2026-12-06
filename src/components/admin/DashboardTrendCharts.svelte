@@ -20,6 +20,7 @@
   const shipIssueOrdersHref = orderAdminQuery({ status: 'ship_issue' });
   const refusedOrdersHref = orderAdminQuery({ status: 'refused' });
   const shippedOrdersHref = orderAdminQuery({ status: 'shipped' });
+  const adSpendHref = `${routes.adminCosts}?tab=ads`;
 
   type Props = {
     kpis: Record<ChartRange, DashboardKpi>;
@@ -109,7 +110,7 @@
         {/each}
       </div>
     </div>
-    <ul class="dash-kpis dash-kpis-5">
+    <ul class="dash-kpis dash-kpis-6">
       <li class="dash-card dash-kpi">
         <p class="dash-kpi-label">Số đơn</p>
         <p class="dash-kpi-value">{kpi.orders}</p>
@@ -129,6 +130,13 @@
         <p class="dash-kpi-label">Lãi trung bình / đơn</p>
         <p class="dash-kpi-value">{formatVnd(kpi.avgProfit)}</p>
         <p class="dash-delta" data-tone={avgProfitDelta.tone}>{avgProfitDelta.text}</p>
+      </li>
+      <li>
+        <a class="dash-card dash-kpi dash-kpi-link" href={adSpendHref} title="Xem / chỉnh chi phí quảng cáo">
+          <p class="dash-kpi-label">Tiền quảng cáo</p>
+          <p class="dash-kpi-value">{formatVnd(kpi.adSpend)}</p>
+          <p class="dash-delta" data-tone={kpi.deltas.adSpend.tone}>{kpi.deltas.adSpend.text}</p>
+        </a>
       </li>
       <li class="dash-card dash-kpi">
         <p class="dash-kpi-label">Số sản phẩm đã bán</p>

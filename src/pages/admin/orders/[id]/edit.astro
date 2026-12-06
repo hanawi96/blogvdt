@@ -17,7 +17,6 @@ import {
   type StaffFlagForm,
   type StaffLineInput,
 } from '../../../../features/orders/staff';
-import { isShippingOrderCost, listOrderCosts } from '../../../../features/costs/order-costs';
 import { loadCustomerShippingFee, qualifiesFreeShip, shipGroupOf } from '../../../../features/shipping/customer-fee';
 import { listStaffPickerProducts, listStaffProductChoices } from '../../../../features/products/public';
 import { createDb } from '../../../../lib/db/client';
@@ -50,7 +49,6 @@ const editorChoices = [
   ...keptChoices.filter((choice) => !pickerIds.has(choice.id)),
 ];
 const discountChoices = await listStaffDiscountChoices(db, Date.now(), order.discountCode ? [order.discountCode] : []);
-const shippingCosts = (await listOrderCosts(db)).filter((cost) => cost.active && isShippingOrderCost(cost.name));
 const defaultShippingFeeAmount = await loadCustomerShippingFee(db);
 const defaultShippingFee = defaultShippingFeeAmount > 0 ? groupDigits(String(defaultShippingFeeAmount), 8) : '';
 
@@ -112,6 +110,7 @@ if (Astro.request.method === 'POST') {
   flagForm.lukewarm = read('lukewarm') === 'on';
   flagForm.shipLater = read('shipLater') === 'on';
   flagForm.shipOn = read('shipOn');
+  flagForm.receiveBy = read('receiveBy');
   flagForm.shippingFee = read('shippingFee');
   flagForm.freeShip = read('freeShip') === 'on';
   flagForm.depositAmount = read('depositAmount');
@@ -185,6 +184,9 @@ const editorLines: StaffLineInput[] =
     weight: line.optionLabel ?? '',
     quantity: String(line.quantity),
     note: line.note ?? '',
+    ...(typeof line.unitCost === 'number'
+      ? { custom: '1' as const, unitCost: String(line.unitCost), price: String(line.unitPrice) }
+      : { price: String(line.unitPrice) }),
   }));
 ---
 
@@ -206,7 +208,6 @@ const editorLines: StaffLineInput[] =
     pickerProducts={products}
     pickerCategories={picker.categories}
     discountChoices={discountChoices}
-    shippingCosts={shippingCosts}
     defaultShippingFee={defaultShippingFee}
   />
 </AdminLayout>

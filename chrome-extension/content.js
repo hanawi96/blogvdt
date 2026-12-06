@@ -2707,14 +2707,21 @@ function patchCustomerFromOrder(order) {
 
 function linesPayloadFromCustomer() {
   const lines = customerLinesOf(activeCustomer?.recent);
-  return lines.map((line, index) => ({
-    slot: String(index),
-    productId: line.productId == null ? '' : String(line.productId),
-    weight: String(line.weight || ''),
-    quantity: String(clampLineQty(line.quantity)),
-    name: String(line.productName || ''),
-    note: String(line.note || ''),
-  }));
+  return lines.map((line, index) => {
+    const custom = Boolean(line.custom) || (line.unitCost != null && line.unitCost !== '');
+    const unitCost = Math.max(0, Number(line.unitCost));
+    return {
+      slot: String(index),
+      productId: line.productId == null ? '' : String(line.productId),
+      weight: String(line.weight || ''),
+      quantity: String(clampLineQty(line.quantity)),
+      name: String(line.productName || ''),
+      note: String(line.note || ''),
+      ...(custom && Number.isInteger(unitCost)
+        ? { custom: true, unitCost: String(unitCost) }
+        : {}),
+    };
+  });
 }
 
 async function saveCustomerLines(mutate) {

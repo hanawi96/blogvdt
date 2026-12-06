@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WeightScale } from '../products/weight';
-import { applyStaffCollection, capDiscount, isShipLaterFuture, orderLineSources, parseStaffCustomer, priceStaffLines, readStaffFlags, remainingAfterDeposit, settleStaffTotal, shipLaterPill, staffExtraRoundPresets, staffOrderColumns, staffShipDayAfter, validateOrderDeposit, type StoredOrderLine } from './staff';
+import { applyStaffCollection, capDiscount, isReceiveByPromoteDue, isShipLaterFuture, orderLineSources, parseStaffCustomer, priceStaffLines, readStaffFlags, receiveByPill, receiveByPromoteOnMs, remainingAfterDeposit, settleStaffTotal, shipLaterPill, staffExtraRoundPresets, staffOrderColumns, staffShipDayAfter, validateOrderDeposit, type StoredOrderLine } from './staff';
 
 const catalog: { id: number; name: string; price: number; weightScale: WeightScale }[] = [
   { id: 1, name: 'Vòng tơ tằm trơn', price: 150000, weightScale: 'none' },
@@ -91,6 +91,33 @@ describe('đơn nhân viên nhập', () => {
       freeShip: 'on',
     });
     expect(lukewarm.ok && lukewarm.flags).toMatchObject({ lukewarm: true, priority: false, source: 'facebook' });
+    const withReceive = readStaffFlags({
+      payState: 'cod',
+      source: 'zalo',
+      priority: '',
+      compensation: '',
+      shipLater: '',
+      shipOn: '',
+      receiveBy: '2026-12-15',
+      shippingFee: '0',
+      freeShip: 'on',
+    });
+    expect(withReceive.ok && withReceive.flags).toMatchObject({
+      receiveBy: Date.parse('2026-12-15T00:00:00+07:00'),
+    });
+    expect(
+      readStaffFlags({
+        payState: 'cod',
+        source: 'zalo',
+        priority: '',
+        compensation: '',
+        shipLater: '',
+        shipOn: '',
+        receiveBy: '15/12/2026',
+        shippingFee: '',
+        freeShip: '',
+      }).ok,
+    ).toBe(false);
     expect(readStaffFlags({ payState: 'paid', source: '', priority: '', compensation: '', shipLater: '', shipOn: '', shippingFee: '', freeShip: '' }).ok).toBe(false);
     expect(readStaffFlags({ payState: 'deposit', source: 'tiktok', priority: '', compensation: '', shipLater: 'on', shipOn: '', shippingFee: '', freeShip: '' }).ok).toBe(false);
     const deposit = readStaffFlags({
@@ -205,6 +232,21 @@ describe('đơn nhân viên nhập', () => {
     });
   });
 
+  it('giữ unitCost đã lưu khi sửa dòng không gửi lại cờ custom', () => {
+    const priced = priceStaffLines(
+      [{ slot: '0', productId: '7', weight: '5kg', quantity: '3', name: 'Vòng + bi' }],
+      catalog,
+      [{ productId: 7, productName: 'Vòng cho bé', unitPrice: 100000, quantity: 1, optionLabel: '5kg', note: null, lineTotal: 100000, unitCost: 42000 }],
+    );
+    expect(priced.ok && priced.lines[0]).toMatchObject({
+      productId: 7,
+      productName: 'Vòng + bi',
+      quantity: 3,
+      unitCost: 42000,
+      lineTotal: 300000,
+    });
+  });
+
   it('nhận diện gửi sau còn xa và badge đến hạn', () => {
     const now = Date.parse('2026-11-10T12:00:00+07:00');
     expect(isShipLaterFuture(null, now)).toBe(false);
@@ -217,6 +259,21 @@ describe('đơn nhân viên nhập', () => {
     expect(shipLaterPill(Date.parse('2026-11-10T00:00:00+07:00'), now)).toEqual({
       tone: 'due',
       label: 'Đến hạn 10/11',
+    });
+  });
+
+  it('hạn nhận: mốc tự ưu tiên trước 4 ngày và badge', () => {
+    const receiveBy = Date.parse('2026-12-15T00:00:00+07:00');
+    expect(receiveByPromoteOnMs(receiveBy)).toBe(Date.parse('2026-12-11T00:00:00+07:00'));
+    expect(isReceiveByPromoteDue(receiveBy, Date.parse('2026-12-10T12:00:00+07:00'))).toBe(false);
+    expect(isReceiveByPromoteDue(receiveBy, Date.parse('2026-12-11T00:30:00+07:00'))).toBe(true);
+    expect(receiveByPill(receiveBy, Date.parse('2026-12-10T12:00:00+07:00'))).toEqual({
+      tone: 'hold',
+      label: 'Nhận ≤ 15/12',
+    });
+    expect(receiveByPill(receiveBy, Date.parse('2026-12-11T12:00:00+07:00'))).toEqual({
+      tone: 'due',
+      label: 'Nhận ≤ 15/12',
     });
   });
 });

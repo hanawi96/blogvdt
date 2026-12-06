@@ -27,6 +27,12 @@ function asString(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }
 
+function asMoneyString(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 0) return String(value);
+  return '';
+}
+
 function readLines(raw: unknown): StaffLineInput[] | null {
   if (!Array.isArray(raw) || raw.length === 0) return null;
   const lines: StaffLineInput[] = [];
@@ -34,14 +40,16 @@ function readLines(raw: unknown): StaffLineInput[] | null {
     if (!item || typeof item !== 'object') return null;
     const row = item as Record<string, unknown>;
     const productId = row.productId == null ? '' : String(row.productId);
+    const custom = row.custom === true || row.custom === '1' || row.custom === 'on';
     lines.push({
       slot: asString(row.slot) || String(index),
       productId,
       weight: asString(row.weight),
       quantity: asString(row.quantity),
-      price: asString(row.price),
+      price: asMoneyString(row.price),
       name: asString(row.name),
       note: asString(row.note),
+      ...(custom ? { custom: '1', unitCost: asMoneyString(row.unitCost) } : {}),
     });
   }
   return lines;
@@ -61,6 +69,10 @@ async function orderLinesPayload(db: ReturnType<typeof createDb>, orderId: numbe
   const lines = stored.map((line) => {
     const product = line.productId != null ? byId.get(line.productId) : undefined;
     const weightScale = readWeightScale(product?.weightScale);
+    const customCost =
+      typeof line.unitCost === 'number' && Number.isInteger(line.unitCost) && line.unitCost >= 0
+        ? line.unitCost
+        : undefined;
     return {
       productId: line.productId,
       productName: line.productName,
@@ -70,6 +82,7 @@ async function orderLinesPayload(db: ReturnType<typeof createDb>, orderId: numbe
       weightScale,
       chips: [...weightChips(weightScale)],
       extras: [...weightExtras(weightScale)],
+      ...(customCost !== undefined ? { custom: true, unitCost: customCost } : {}),
     };
   });
   return {

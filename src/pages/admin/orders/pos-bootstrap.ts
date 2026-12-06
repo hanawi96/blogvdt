@@ -1,7 +1,12 @@
 import type { APIRoute } from 'astro';
 import { listStaffDiscountChoices } from '../../../features/discounts/discounts';
 import { isShippingOrderCost, listOrderCosts } from '../../../features/costs/order-costs';
-import { ORDER_SOURCES, PAY_STATES, STAFF_SHIP_DAY_PRESETS } from '../../../features/orders/staff';
+import {
+  ORDER_SOURCES,
+  PAY_STATES,
+  STAFF_RECEIVE_BY_DAY_PRESETS,
+  STAFF_SHIP_DAY_PRESETS,
+} from '../../../features/orders/staff';
 import { listStaffPickerProducts } from '../../../features/products/public';
 import { WEIGHT_SCALES, weightChips, weightExtras } from '../../../features/products/weight';
 import { loadCustomerShippingFee } from '../../../features/shipping/customer-fee';
@@ -56,6 +61,7 @@ export const GET: APIRoute = async ({ locals, url }) => {
       sources: ORDER_SOURCES.map((item) => ({ value: item.value, label: item.label })),
       payStates: PAY_STATES.map((item) => ({ value: item.value, label: item.label })),
       shipDayPresets: [...STAFF_SHIP_DAY_PRESETS],
+      receiveByDayPresets: [...STAFF_RECEIVE_BY_DAY_PRESETS],
       ordersUrl: routes.adminOrders,
     });
   } catch (error) {

@@ -21,6 +21,9 @@ pnpm-debug.log*
 # local Cloudflare state
 .wrangler/
 
+# portable build tools (node / vc_redist) — không commit
+.tools/
+
 # order exports (customer data)
 *.xlsx
 

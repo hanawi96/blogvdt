@@ -398,6 +398,9 @@ export const orders = sqliteTable(
     shipIssue: integer('ship_issue').notNull().default(0),
     // Ngày dự kiến gửi (mốc 00:00 giờ Việt Nam). Có giá trị và đơn chưa gửi thì là «Gửi sau».
     shipOn: integer('ship_on'),
+    // Hạn muộn nhất khách nhận hàng (00:00 giờ VN). Trống = không theo dõi.
+    // Trước hạn RECEIVE_BY_PROMOTE_LEAD_DAYS ngày mà chưa gửi → tự gắn priority.
+    receiveBy: integer('receive_by'),
     shippingFee: integer('shipping_fee').notNull().default(0),
     shippingCost: integer('shipping_cost').notNull().default(0),
     // Ảnh chụp chi phí lúc đặt đơn, đổi giá nguyên liệu sau này không làm lệch đơn cũ.
@@ -447,6 +450,7 @@ export const orders = sqliteTable(
     check('orders_shipping_cost_check', sql`${table.shippingCost} >= 0`),
     index('orders_priority_idx').on(table.priority, table.createdAt),
     index('orders_list_idx').on(table.priority, table.createdAt, table.id),
+    index('orders_receive_by_idx').on(table.receiveBy),
     index('orders_lukewarm_idx').on(table.lukewarm, table.createdAt),
     index('orders_refused_idx').on(table.refused, table.shippedAt),
     index('orders_ship_issue_idx').on(table.shipIssue, table.shippedAt),
@@ -558,6 +562,8 @@ export const orderItems = sqliteTable(
     quantity: integer('quantity').notNull(),
     optionLabel: text('option_label'),
     note: text('note'),
+    /** Giá vốn ghi đè (SP tùy chỉnh); NULL = dùng công thức mẫu lúc chụp đơn. */
+    unitCost: integer('unit_cost'),
     lineTotal: integer('line_total').notNull(),
     sortOrder: integer('sort_order').notNull().default(0),
   },
@@ -566,6 +572,7 @@ export const orderItems = sqliteTable(
     index('order_items_product_idx').on(table.productId),
     check('order_items_quantity_check', sql`${table.quantity} > 0`),
     check('order_items_price_check', sql`${table.unitPrice} >= 0`),
+    check('order_items_unit_cost_check', sql`${table.unitCost} is null or ${table.unitCost} >= 0`),
   ],
 );
 

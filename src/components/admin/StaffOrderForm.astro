@@ -5,7 +5,6 @@ import StaffOrderMeta from './StaffOrderMeta.astro';
 import StaffProductPicker from './StaffProductPicker.astro';
 import type { StaffDiscountChoice } from '../../features/discounts/discounts';
 import type { StaffFlagForm, StaffLineInput, StoredOrderLine } from '../../features/orders/staff';
-import type { OrderCostKind } from '../../features/costs/order-costs';
 import type { StaffPickerCategory, StaffPickerProduct } from '../../features/products/public';
 import type { WeightScale } from '../../features/products/weight';
 import type { FieldErrors } from '../../lib/validation/errors';
@@ -35,7 +34,6 @@ interface Props {
   pickerProducts: StaffPickerProduct[];
   pickerCategories: StaffPickerCategory[];
   discountChoices: StaffDiscountChoice[];
-  shippingCosts: ReadonlyArray<{ name: string; kind: OrderCostKind; value: number }>;
   defaultShippingFee: string;
   /** Layout hẹp + tra SĐT + chip bán chạy (Chrome extension / POS). */
   pos?: boolean;
@@ -62,7 +60,6 @@ const {
   pickerProducts,
   pickerCategories,
   discountChoices,
-  shippingCosts,
   defaultShippingFee,
   pos = false,
   lookupUrl = '',
@@ -250,7 +247,7 @@ const showLegacy = pos || legacyAddress;
       !pos && (
         <>
           <div class="mt-4">
-            <StaffOrderMeta value={flagForm} error={flagError} shippingCosts={shippingCosts} defaultShipFee={defaultShippingFee} />
+            <StaffOrderMeta value={flagForm} error={flagError} defaultShipFee={defaultShippingFee} />
           </div>
           <label class="mt-4 block">
             <span class="od-label">Ghi chú của khách</span>
@@ -297,7 +294,7 @@ const showLegacy = pos || legacyAddress;
   {
     pos && (
       <section class="od-card staff-order-extra">
-        <StaffOrderMeta value={flagForm} error={flagError} shippingCosts={shippingCosts} defaultShipFee={defaultShippingFee} />
+        <StaffOrderMeta value={flagForm} error={flagError} defaultShipFee={defaultShippingFee} />
         <label class="mt-4 block">
           <span class="od-label">Ghi chú của khách</span>
           <input class="field" name="note" maxlength="500" placeholder="Ví dụ: đặt qua Zalo" value={values.note} />
@@ -350,7 +347,7 @@ const showLegacy = pos || legacyAddress;
       <p class="error-text" data-staff-custom-error hidden role="alert"></p>
       <div class="staff-custom-modal-actions">
         <button type="button" class="btn" data-staff-custom-close>Hủy</button>
-        <button type="submit" class="btn btn-primary">Thêm vào đơn</button>
+        <button type="submit" class="btn btn-primary" data-staff-custom-submit>Thêm vào đơn</button>
       </div>
     </form>
   </div>
@@ -529,6 +526,9 @@ const showLegacy = pos || legacyAddress;
     const customModal = document.querySelector('[data-staff-custom-modal]');
     /** @type {HTMLElement | null} */
     let customSource: HTMLElement | null = null;
+    /** Dòng giỏ đang sửa (null = thêm mới từ mẫu picker). */
+    /** @type {HTMLElement | null} */
+    let customEditLine: HTMLElement | null = null;
     let customWeight = '';
 
     function customEls() {
@@ -544,6 +544,7 @@ const showLegacy = pos || legacyAddress;
         weightBox: document.querySelector('[data-staff-custom-weight]'),
         chips: document.querySelector('[data-staff-custom-chips]'),
         error: document.querySelector('[data-staff-custom-error]'),
+        submit: document.querySelector('[data-staff-custom-submit]'),
       };
     }
 
@@ -581,18 +582,27 @@ const showLegacy = pos || legacyAddress;
       }
     }
 
+    function setCustomModalChrome(editing: boolean, baseName: string) {
+      const title = document.getElementById('staff-custom-modal-title');
+      const els = customEls();
+      if (title instanceof HTMLElement) title.textContent = editing ? 'Sửa sản phẩm' : 'Sản phẩm tùy chỉnh';
+      if (els.base instanceof HTMLElement) els.base.textContent = baseName ? `Mẫu gốc: ${baseName}` : '';
+      if (els.submit instanceof HTMLButtonElement) els.submit.textContent = editing ? 'Cập nhật dòng' : 'Thêm vào đơn';
+    }
+
     function openCustomModal(row: HTMLElement) {
       if (room() <= 0) {
         if (limit instanceof HTMLElement) limit.hidden = false;
         return;
       }
       customSource = row;
+      customEditLine = null;
       customWeight = '';
       const els = customEls();
       const name = row.dataset.name ?? '';
       const price = row.dataset.price ?? '';
       const unitCost = row.dataset.unitCost ?? '';
-      if (els.base instanceof HTMLElement) els.base.textContent = name ? `Mẫu gốc: ${name}` : '';
+      setCustomModalChrome(false, name);
       if (els.name instanceof HTMLInputElement) els.name.value = name;
       if (els.price instanceof HTMLInputElement) els.price.value = groupMoney(price);
       if (els.cost instanceof HTMLInputElement) els.cost.value = groupMoney(unitCost);
@@ -609,8 +619,58 @@ const showLegacy = pos || legacyAddress;
       });
     }
 
+    function openEditCartLine(line: HTMLElement) {
+      const product = line.querySelector('[data-product]');
+      const productId = product instanceof HTMLInputElement ? product.value : '';
+      if (!productId) return;
+      const pick = root.querySelector(`[data-pick][data-id="${productId}"]`);
+      if (!(pick instanceof HTMLElement)) return;
+      customSource = pick;
+      customEditLine = line;
+      const els = customEls();
+      const nameInput = line.querySelector('[data-line-name]');
+      const priceInput = line.querySelector('[data-line-price]');
+      const costInput = line.querySelector('[data-line-cost]');
+      const qtyInput = line.querySelector('[data-qty]');
+      const noteInput = line.querySelector('[data-line-note]') ?? line.querySelector('input[name="lineNote"]');
+      const weightInput = line.querySelector('[data-weight]');
+      const baseName = pick.dataset.name ?? '';
+      const lineName = nameInput instanceof HTMLInputElement ? nameInput.value : baseName;
+      const linePrice = priceInput instanceof HTMLInputElement ? priceInput.value : pick.dataset.price ?? '';
+      const customFlag = line.querySelector('[data-line-custom]');
+      const isCustom = (customFlag instanceof HTMLInputElement && customFlag.value === '1') || line.dataset.custom === '1';
+      const lineCost =
+        isCustom && costInput instanceof HTMLInputElement && costInput.value.trim()
+          ? costInput.value
+          : pick.dataset.unitCost ?? '';
+      customWeight =
+        weightInput instanceof HTMLInputElement || weightInput instanceof HTMLSelectElement
+          ? weightInput.value.trim()
+          : '';
+      setCustomModalChrome(true, baseName);
+      if (els.name instanceof HTMLInputElement) els.name.value = lineName;
+      if (els.price instanceof HTMLInputElement) els.price.value = groupMoney(linePrice);
+      if (els.cost instanceof HTMLInputElement) els.cost.value = groupMoney(lineCost);
+      if (els.qty instanceof HTMLInputElement) {
+        els.qty.value = qtyInput instanceof HTMLInputElement ? qtyInput.value || '1' : '1';
+      }
+      if (els.note instanceof HTMLInputElement) {
+        els.note.value = noteInput instanceof HTMLInputElement ? noteInput.value : '';
+      }
+      setCustomError('');
+      paintCustomChips(pick);
+      if (els.root instanceof HTMLElement) els.root.hidden = false;
+      queueMicrotask(() => {
+        if (els.name instanceof HTMLInputElement) {
+          els.name.focus();
+          els.name.select();
+        }
+      });
+    }
+
     function closeCustomModal() {
       customSource = null;
+      customEditLine = null;
       customWeight = '';
       const { root: modal } = customEls();
       if (modal instanceof HTMLElement) modal.hidden = true;
@@ -619,7 +679,8 @@ const showLegacy = pos || legacyAddress;
 
     function commitCustomModal() {
       if (!(customSource instanceof HTMLElement)) return false;
-      if (room() <= 0) {
+      const editing = customEditLine instanceof HTMLElement;
+      if (!editing && room() <= 0) {
         setCustomError(`Một đơn tối đa ${editor.dataset.max || '8'} mẫu.`);
         return false;
       }
@@ -650,6 +711,23 @@ const showLegacy = pos || legacyAddress;
       }
       const qty = els.qty instanceof HTMLInputElement ? els.qty.value : '1';
       const note = els.note instanceof HTMLInputElement ? els.note.value.trim().slice(0, 160) : '';
+      if (editing && customEditLine) {
+        document.dispatchEvent(
+          new CustomEvent('staff-update-cart-line', {
+            detail: {
+              row: customEditLine,
+              name,
+              price: String(unitPrice),
+              unitCost: String(unitCost),
+              quantity: qty,
+              note,
+              weight: customWeight,
+            },
+          }),
+        );
+        closeCustomModal();
+        return true;
+      }
       const cover =
         customSource.querySelector('.staff-pick-photo') instanceof HTMLImageElement
           ? customSource.querySelector<HTMLImageElement>('.staff-pick-photo')?.src ?? ''
@@ -780,6 +858,12 @@ const showLegacy = pos || legacyAddress;
         if (field instanceof HTMLInputElement) field.value = groupMoney(field.value);
       });
     }
+    document.addEventListener('staff-edit-cart-line', (event) => {
+      if (!(event instanceof CustomEvent)) return;
+      const row = event.detail && typeof event.detail === 'object' ? event.detail.row : null;
+      if (!(row instanceof HTMLElement)) return;
+      openEditCartLine(row);
+    });
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
       if (customModal instanceof HTMLElement && !customModal.hidden) {

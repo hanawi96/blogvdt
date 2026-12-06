@@ -1,6 +1,6 @@
-import { and, asc, count, desc, eq, gte, gt, inArray, isNull, like, lt, lte, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, gt, inArray, isNotNull, isNull, like, lt, lte, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { AppDb } from '../../lib/db/client';
-import { vnTodayParts, vnTodayStartMs, vnYmd } from '../../lib/datetime';
+import { vnAddDays, vnTodayParts, vnTodayStartMs, vnYmd } from '../../lib/datetime';
 import { routes } from '../../lib/routes';
 import { orderItems, orders, productCategories, products } from '../../lib/db/schema';
 import { activityWrite, commitWrites, type ActivityActor } from '../activity/log';
@@ -36,6 +36,7 @@ import {
   isOrderSource,
   isShipLaterFuture,
   orderLineSources,
+  RECEIVE_BY_PROMOTE_LEAD_DAYS,
   settleStaffTotal,
   staffOrderColumns,
   validateOrderDeposit,
@@ -591,6 +592,7 @@ export async function listOrders(
         refused: orders.refused,
         shipIssue: orders.shipIssue,
         shipOn: orders.shipOn,
+        receiveBy: orders.receiveBy,
         shippingFee: orders.shippingFee,
         shippingCost: orders.shippingCost,
         costGoods: orders.costGoods,
@@ -765,6 +767,7 @@ export async function getOrder(db: AppDb, id: number) {
       refused: orders.refused,
       shipIssue: orders.shipIssue,
       shipOn: orders.shipOn,
+      receiveBy: orders.receiveBy,
       shippingFee: orders.shippingFee,
       shippingCost: orders.shippingCost,
       costGoods: orders.costGoods,
@@ -782,7 +785,7 @@ export async function getOrder(db: AppDb, id: number) {
     .limit(1);
   const order = rows[0];
   if (!order) return null;
-  const items = await db
+  const itemRows = await db
     .select({
       productId: orderItems.productId,
       productName: orderItems.productName,
@@ -791,10 +794,23 @@ export async function getOrder(db: AppDb, id: number) {
       optionLabel: orderItems.optionLabel,
       note: orderItems.note,
       lineTotal: orderItems.lineTotal,
+      unitCost: orderItems.unitCost,
     })
     .from(orderItems)
     .where(eq(orderItems.orderId, order.id))
     .orderBy(asc(orderItems.sortOrder), asc(orderItems.id));
+  const items = itemRows.map((row) => ({
+    productId: row.productId,
+    productName: row.productName,
+    unitPrice: row.unitPrice,
+    quantity: row.quantity,
+    optionLabel: row.optionLabel,
+    note: row.note,
+    lineTotal: row.lineTotal,
+    ...(typeof row.unitCost === 'number' && Number.isInteger(row.unitCost) && row.unitCost >= 0
+      ? { unitCost: row.unitCost }
+      : {}),
+  }));
   return { ...order, items };
 }
 
@@ -1264,6 +1280,34 @@ export async function updateOrderPriority(
     })
     .where(eq(orders.id, id));
   return { ok: true };
+}
+
+/**
+ * Đơn có hạn nhận: tới (hạn − 4 ngày) mà chưa gửi → tự gắn ưu tiên.
+ * Giữ receive_by; bỏ gửi sau / hời hợt giống gắn ưu tiên tay.
+ */
+export async function promoteOrdersByReceiveBy(
+  db: AppDb,
+  now = Date.now(),
+): Promise<{ promoted: number }> {
+  const cutoff = Date.parse(
+    `${vnYmd(vnAddDays(vnTodayParts(now), RECEIVE_BY_PROMOTE_LEAD_DAYS))}T00:00:00+07:00`,
+  );
+  if (!Number.isFinite(cutoff)) return { promoted: 0 };
+  const updated = await db
+    .update(orders)
+    .set({ priority: 1, lukewarm: 0, shipOn: null, updatedAt: now })
+    .where(
+      and(
+        isNotNull(orders.receiveBy),
+        lte(orders.receiveBy, cutoff),
+        eq(orders.priority, 0),
+        notInArray(orders.status, ['cancelled', 'completed', 'shipped']),
+        or(isNull(orders.fulfillStatus), ne(orders.fulfillStatus, 'shipped')),
+      ),
+    )
+    .returning({ id: orders.id });
+  return { promoted: updated.length };
 }
 
 /** Bật hời hợt thì bỏ ưu tiên. Đơn vẫn nằm trong «Chưa gửi hàng» (nền đỏ). */
@@ -1798,6 +1842,7 @@ export async function createStaffOrder(
           compensation: flags.compensation ? 1 : 0,
           lukewarm: flags.lukewarm ? 1 : 0,
           shipOn: flags.shipOn,
+          receiveBy: flags.receiveBy,
           shippingFee: collected.shippingFee,
           shippingCost: snapshot?.shippingCost ?? 0,
           status: 'new',
@@ -1918,6 +1963,7 @@ export async function updateStaffOrder(
           compensation: flags.compensation ? 1 : 0,
           lukewarm: flags.lukewarm ? 1 : 0,
           shipOn: flags.shipOn,
+          receiveBy: flags.receiveBy,
           shippingFee: collected.shippingFee,
           shippingCost: snapshot.shippingCost,
           updatedAt: now,
@@ -2050,7 +2096,12 @@ export async function updateStaffOrderMeta(
   const snapshot = moneyChanged
     ? await snapshotOrderCosts(
         db,
-        orderLineSources(current).map((line) => ({ name: line.productName, productId: line.productId, quantity: line.quantity })),
+        orderLineSources(current).map((line) => ({
+          name: line.productName,
+          productId: line.productId,
+          quantity: line.quantity,
+          unitCost: line.unitCost,
+        })),
         collected.totalPrice,
       )
     : null;
@@ -2067,6 +2118,7 @@ export async function updateStaffOrderMeta(
         compensation: flags.compensation ? 1 : 0,
         lukewarm: flags.lukewarm ? 1 : 0,
         shipOn: flags.shipOn,
+        receiveBy: flags.receiveBy,
         shippingFee: collected.shippingFee,
         shippingCost: snapshot ? snapshot.shippingCost : current.shippingCost,
         discountCode: collected.discountCode,
@@ -2115,6 +2167,10 @@ function itemValues(orderId: number, lines: StaffOrderDraft['lines']) {
     quantity: line.quantity,
     optionLabel: line.optionLabel,
     note: line.note,
+    unitCost:
+      typeof line.unitCost === 'number' && Number.isInteger(line.unitCost) && line.unitCost >= 0
+        ? line.unitCost
+        : null,
     lineTotal: line.lineTotal,
     sortOrder: index,
   }));
