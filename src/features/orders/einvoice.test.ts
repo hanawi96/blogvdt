@@ -11,7 +11,9 @@ import {
   mapOrdersToEinvoiceRows,
 } from './einvoice-export';
 import {
+  INVOICE_EXPORT_MAX,
   INVOICE_WAIT_DAYS,
+  clampInvoiceExportLimit,
   invoiceCalendarDaysSinceShipped,
   invoiceDaysRemaining,
   invoiceEligibleBeforeMs,
@@ -72,6 +74,14 @@ describe('invoice wait days', () => {
     expect(parseInvoiceQuery(null)).toBe('');
     expect(parseInvoiceQuery('  VD20261119-0001  ')).toBe('VD20261119-0001');
     expect(parseInvoiceQuery('a'.repeat(100)).length).toBe(80);
+  });
+
+  it('clamp limit xuất HĐĐT trong 1..INVOICE_EXPORT_MAX', () => {
+    expect(clampInvoiceExportLimit()).toBe(INVOICE_EXPORT_MAX);
+    expect(clampInvoiceExportLimit(0)).toBe(1);
+    expect(clampInvoiceExportLimit(30.9)).toBe(30);
+    expect(clampInvoiceExportLimit(500)).toBe(INVOICE_EXPORT_MAX);
+    expect(clampInvoiceExportLimit(Number.NaN)).toBe(INVOICE_EXPORT_MAX);
   });
 });
 

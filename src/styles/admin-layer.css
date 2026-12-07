@@ -3586,6 +3586,53 @@
     color: var(--color-muted);
     font-size: 0.875rem;
   }
+  .tax-filing-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+    margin: 0 0 1rem;
+    border: 1px solid color-mix(in srgb, var(--color-accent) 45%, var(--color-line));
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface));
+    padding: 0.85rem 1rem;
+  }
+  .tax-filing-banner.is-overdue {
+    border-color: color-mix(in srgb, var(--color-danger) 45%, var(--color-line));
+    background: color-mix(in srgb, var(--color-danger) 10%, var(--color-surface));
+  }
+  .tax-filing-banner-text {
+    margin: 0;
+    flex: 1 1 16rem;
+    color: var(--color-ink);
+    font-size: 0.9375rem;
+    line-height: 1.45;
+  }
+  .tax-filing-banner.is-overdue .tax-filing-banner-text {
+    color: color-mix(in srgb, var(--color-danger) 80%, var(--color-ink));
+  }
+  .tax-filing-banner-form {
+    flex: 0 0 auto;
+  }
+  .tax-filing-banner-btn {
+    border: 1px solid color-mix(in srgb, var(--color-primary) 40%, var(--color-line));
+    border-radius: var(--radius-sm);
+    background: var(--color-surface);
+    color: var(--color-primary-strong);
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 600;
+    padding: 0.45rem 0.8rem;
+  }
+  .tax-filing-banner-btn:hover {
+    background: color-mix(in srgb, var(--color-primary) 10%, var(--color-surface));
+  }
+  .tax-filing-banner-btn:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
   .order-page-actions {
     display: flex;
     flex-wrap: wrap;
@@ -7182,11 +7229,39 @@
     padding: 0;
     list-style: none;
   }
+  .dash-rank.is-expanded {
+    max-height: 22rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 0.25rem;
+    scrollbar-width: thin;
+  }
   .dash-rank li {
     padding: 0.55rem 0;
   }
   .dash-rank li + li {
     border-top: 1px solid var(--color-line);
+  }
+  .dash-rank-more {
+    display: inline-flex;
+    align-items: center;
+    margin-top: 0.65rem;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-primary-strong, var(--color-primary));
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 650;
+    cursor: pointer;
+  }
+  .dash-rank-more:hover {
+    text-decoration: underline;
+  }
+  .dash-rank-more:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+    border-radius: 0.25rem;
   }
   .dash-rank-row {
     display: flex;

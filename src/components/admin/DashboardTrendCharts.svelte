@@ -30,9 +30,12 @@
 
   let { kpis, charts, breakdowns }: Props = $props();
 
+  const PROVINCE_PREVIEW = 5;
+
   let range = $state<ChartRange>(DEFAULT_CHART_RANGE);
   let volumeTab = $state<'orders' | 'sold'>('orders');
   let moneyTab = $state<'revenue' | 'profit'>('revenue');
+  let provincesExpanded = $state(false);
 
   const kpi = $derived(kpis[range]);
   const active = $derived(charts[range]);
@@ -86,9 +89,29 @@
   const sourceMax = $derived(Math.max(1, ...breakdown.sources.map((item) => item.orders)));
   const topMax = $derived(Math.max(1, ...breakdown.topProducts.map((item) => item.sold)));
   const leastMax = $derived(Math.max(1, ...breakdown.leastProducts.map((item) => item.sold)));
+  const canExpandProvinces = $derived(breakdown.provinces.length > PROVINCE_PREVIEW);
+  const visibleProvinces = $derived(
+    provincesExpanded ? breakdown.provinces : breakdown.provinces.slice(0, PROVINCE_PREVIEW),
+  );
+  const provinceTitle = $derived(
+    provincesExpanded || !canExpandProvinces
+      ? `Tỉnh / thành phố (${breakdown.provinces.length})`
+      : `Top ${PROVINCE_PREVIEW} tỉnh / thành phố`,
+  );
+
+  $effect(() => {
+    range;
+    provincesExpanded = false;
+  });
 
   function barWidth(value: number, max: number): string {
     return `${Math.max(4, Math.round((value / max) * 100))}%`;
+  }
+
+  /** Tỷ lệ đơn của tỉnh / nguồn so với tổng đơn kỳ đang chọn. */
+  function orderSharePct(orders: number, totalOrders: number): string {
+    if (totalOrders <= 0) return '—';
+    return `${Math.round((orders / totalOrders) * 100)}%`;
   }
 </script>
 
@@ -277,16 +300,16 @@
 
   <div class="dash-split">
     <section class="dash-card" aria-labelledby="dash-prov-title">
-      <h2 id="dash-prov-title">Top 5 tỉnh / thành phố</h2>
+      <h2 id="dash-prov-title">{provinceTitle}</h2>
       {#if breakdown.provinces.length === 0}
         <p class="text-muted">{emptyHint}</p>
       {:else}
-        <ol class="dash-rank">
-          {#each breakdown.provinces as item}
+        <ol class="dash-rank" class:is-expanded={provincesExpanded && canExpandProvinces}>
+          {#each visibleProvinces as item}
             <li>
               <div class="dash-rank-row">
                 <span class="dash-rank-name">{item.name}</span>
-                <span class="dash-rank-meta">{item.orders} đơn · {formatVnd(item.revenue)}</span>
+                <span class="dash-rank-meta">{item.orders} đơn ({orderSharePct(item.orders, kpi.orders)}) · {formatVnd(item.revenue)}</span>
               </div>
               <div class="dash-bar" aria-hidden="true">
                 <span style={`width: ${barWidth(item.orders, provinceMax)}`}></span>
@@ -294,6 +317,18 @@
             </li>
           {/each}
         </ol>
+        {#if canExpandProvinces}
+          <button
+            type="button"
+            class="dash-rank-more"
+            aria-expanded={provincesExpanded}
+            onclick={() => (provincesExpanded = !provincesExpanded)}
+          >
+            {provincesExpanded
+              ? 'Thu gọn'
+              : `Xem tất cả (${breakdown.provinces.length})`}
+          </button>
+        {/if}
       {/if}
     </section>
 
@@ -307,7 +342,7 @@
             <li>
               <div class="dash-rank-row">
                 <span class="dash-rank-name">{item.name}</span>
-                <span class="dash-rank-meta">{item.orders} đơn · {formatVnd(item.revenue)}</span>
+                <span class="dash-rank-meta">{item.orders} đơn ({orderSharePct(item.orders, kpi.orders)}) · {formatVnd(item.revenue)}</span>
               </div>
               <div class="dash-bar" aria-hidden="true">
                 <span style={`width: ${barWidth(item.orders, sourceMax)}`}></span>

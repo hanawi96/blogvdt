@@ -34,7 +34,6 @@ import {
 } from './metrics';
 
 const TOP_PRODUCTS = 10;
-const TOP_PROVINCES = 5;
 
 const num = (expression: ReturnType<typeof sql>) => sql<number>`coalesce(${expression}, 0)`.mapWith(Number);
 
@@ -346,7 +345,8 @@ function buildTodayChart(
   };
 }
 
-async function loadTopProvinces(db: AppDb, start: number) {
+/** Tất cả tỉnh có đơn trong kỳ (sort số đơn desc) — UI preview top 5 rồi expand. */
+async function loadProvinces(db: AppDb, start: number) {
   const rows = await db
     .select({
       provinceCode: orders.provinceCode,
@@ -356,8 +356,7 @@ async function loadTopProvinces(db: AppDb, start: number) {
     .from(orders)
     .where(gte(orders.createdAt, start))
     .groupBy(orders.provinceCode)
-    .orderBy(sql`sum(case when ${statsOk} then 1 else 0 end) desc`)
-    .limit(TOP_PROVINCES);
+    .orderBy(sql`sum(case when ${statsOk} then 1 else 0 end) desc`);
   return rows
     .filter((row) => row.ordersCount > 0)
     .map(
@@ -454,7 +453,7 @@ async function loadProductRanks(
 
 async function loadBreakdown(db: AppDb, start: number): Promise<DashboardBreakdown> {
   const [provinces, sources, productRanks] = await Promise.all([
-    loadTopProvinces(db, start),
+    loadProvinces(db, start),
     loadBySource(db, start),
     loadProductRanks(db, start),
   ]);

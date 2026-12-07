@@ -7,7 +7,7 @@ import {
   downloadInvoiceExport,
   listInvoiceExports,
 } from '../../../features/orders/invoice-exports';
-import { INVOICE_EXPORT_MAX, parseInvoiceTab } from '../../../features/orders/einvoice';
+import { INVOICE_EXPORT_MAX, listReadyInvoiceIds, parseInvoiceTab } from '../../../features/orders/einvoice';
 import { createDb } from '../../../lib/db/client';
 import { getDbBinding, getMediaBucket } from '../../../lib/cloudflare/env';
 import { formatDateShort, formatTimeHm } from '../../../lib/datetime';
@@ -84,6 +84,35 @@ export const POST: APIRoute = async ({ request, locals }) => {
       console.error(
         JSON.stringify({
           event: 'invoice_export_create_failed',
+          name: failure instanceof Error ? failure.name : 'unknown',
+        }),
+      );
+      return json({ ok: false, error: 'Không xuất được hóa đơn.' }, 500);
+    }
+  }
+
+  if (intent === 'create_ready_all') {
+    try {
+      const { ids, totalReady } = await listReadyInvoiceIds(db);
+      if (ids.length === 0) return json({ ok: false, error: 'Không có đơn đến hạn.' }, 422);
+      const result = await createInvoiceExport(db, getMediaBucket(), {
+        ids,
+        tab: 'ready',
+        actor,
+      });
+      if (!result.ok) return json({ ok: false, error: result.error }, 422);
+      return json({
+        ok: true,
+        id: result.id,
+        filename: result.filename,
+        orderCount: result.orderCount,
+        readyTotal: totalReady,
+        remaining: Math.max(0, totalReady - result.orderCount),
+      });
+    } catch (failure) {
+      console.error(
+        JSON.stringify({
+          event: 'invoice_export_create_ready_all_failed',
           name: failure instanceof Error ? failure.name : 'unknown',
         }),
       );

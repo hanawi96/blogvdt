@@ -1,0 +1,25 @@
+---
+import { routes } from '../../lib/routes';
+
+interface Props {
+  label: string;
+  dueLabel: string;
+  periodId: string;
+  overdue: boolean;
+  csrfToken: string;
+}
+
+const { label, dueLabel, periodId, overdue, csrfToken } = Astro.props;
+const message = overdue
+  ? `Đã quá hạn khai thuế ${label} (hạn ${dueLabel}). Hãy hoàn tất kê khai nếu chưa nộp.`
+  : `Đến kỳ khai thuế ${label}. Hạn nộp thông thường: ${dueLabel}.`;
+---
+
+<aside class:list={['tax-filing-banner', overdue && 'is-overdue']} role="status" aria-live="polite">
+  <p class="tax-filing-banner-text">{message}</p>
+  <form class="tax-filing-banner-form" method="post" action={routes.adminTaxReminderDismiss}>
+    <input type="hidden" name="csrf" value={csrfToken} />
+    <input type="hidden" name="period" value={periodId} />
+    <button class="tax-filing-banner-btn" type="submit">Đã khai kỳ này</button>
+  </form>
+</aside>

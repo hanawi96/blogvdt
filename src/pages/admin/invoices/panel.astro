@@ -52,7 +52,7 @@ const emptyTitle = searching
 const emptyText = searching
   ? `Không có đơn khớp “${query}” trong tab này. Thử tab khác hoặc đổi từ khóa.`
   : tab === 'ready'
-    ? 'Đơn đã gửi đủ 10 ngày (không gửi bù, chưa xuất) sẽ hiện ở đây để tạo file Excel HĐĐT.'
+    ? 'Đơn đã gửi đủ 10 ngày (gồm gửi bù, chưa xuất) sẽ hiện ở đây để tạo file Excel HĐĐT.'
     : tab === 'waiting'
       ? 'Các đơn đã gửi nhưng chưa đủ 10 ngày sẽ nằm ở tab này cho đến khi đủ điều kiện xuất.'
       : 'Sau khi tải file xuất trong lịch sử, đơn sẽ được đánh dấu đã xuất và hiện ở đây.';

@@ -74,10 +74,10 @@ const shippedCondition = or(
 );
 
 function baseShippedOpen() {
+  // Đơn gửi bù vẫn phải xuất HĐĐT như đơn thường.
   return and(
     shippedCondition,
     ne(orders.status, 'cancelled'),
-    eq(orders.compensation, 0),
     eq(orders.refused, 0),
     isNotNull(orders.shippedAt),
   );
@@ -122,6 +122,34 @@ function tabWhere(tab: InvoiceTab, now: number) {
 export async function countReadyInvoiceOrders(db: AppDb, now = Date.now()): Promise<number> {
   const rows = await db.select({ value: count() }).from(orders).where(tabWhere('ready', now));
   return rows[0]?.value ?? 0;
+}
+
+export function clampInvoiceExportLimit(limit = INVOICE_EXPORT_MAX): number {
+  if (!Number.isFinite(limit)) return INVOICE_EXPORT_MAX;
+  return Math.min(INVOICE_EXPORT_MAX, Math.max(1, Math.floor(limit)));
+}
+
+/** Id đơn Cần xuất (cũ nhất trước), kèm tổng để báo remaining khi cắt theo max. */
+export async function listReadyInvoiceIds(
+  db: AppDb,
+  input: { limit?: number; now?: number } = {},
+): Promise<{ ids: number[]; totalReady: number }> {
+  const now = input.now ?? Date.now();
+  const limit = clampInvoiceExportLimit(input.limit ?? INVOICE_EXPORT_MAX);
+  const where = tabWhere('ready', now);
+  const [totalRow, rows] = await Promise.all([
+    db.select({ value: count() }).from(orders).where(where),
+    db
+      .select({ id: orders.id })
+      .from(orders)
+      .where(where)
+      .orderBy(asc(orders.shippedAt), asc(orders.id))
+      .limit(limit),
+  ]);
+  return {
+    ids: rows.map((row) => row.id),
+    totalReady: totalRow[0]?.value ?? 0,
+  };
 }
 
 export async function listInvoiceOrders(
@@ -318,7 +346,7 @@ export async function filterDoneInvoiceIds(db: AppDb, ids: number[]): Promise<nu
   const rows = await db
     .select({ id: orders.id })
     .from(orders)
-    .where(and(inArray(orders.id, unique), isNotNull(orders.invoiceExportedAt), eq(orders.compensation, 0), eq(orders.refused, 0)));
+    .where(and(inArray(orders.id, unique), isNotNull(orders.invoiceExportedAt), eq(orders.refused, 0)));
   const allowed = new Set(rows.map((row) => row.id));
   return unique.filter((id) => allowed.has(id));
 }

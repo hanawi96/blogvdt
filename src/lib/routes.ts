@@ -37,6 +37,7 @@ export const routes = {
   adminHomeCollectionPicks: '/admin/home-collections/picks',
   adminMedia: '/admin/media',
   adminSettings: '/admin/settings',
+  adminTaxReminderDismiss: '/admin/tax-reminder/dismiss',
   adminBackups: '/admin/backups',
   adminBackupDownload: (id: number) => `/admin/backups/${id}/download`,
   adminBackupRestore: (id: number) => `/admin/backups/${id}/restore`,

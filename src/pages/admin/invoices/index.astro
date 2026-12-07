@@ -40,7 +40,7 @@ const emptyTitle = searching
 const emptyText = searching
   ? `Không có đơn khớp “${query}” trong tab này. Thử tab khác hoặc đổi từ khóa.`
   : tab === 'ready'
-    ? 'Đơn đã gửi đủ 10 ngày (không gửi bù, chưa xuất) sẽ hiện ở đây để tạo file Excel HĐĐT.'
+    ? 'Đơn đã gửi đủ 10 ngày (gồm gửi bù, chưa xuất) sẽ hiện ở đây để tạo file Excel HĐĐT.'
     : tab === 'waiting'
       ? 'Các đơn đã gửi nhưng chưa đủ 10 ngày sẽ nằm ở tab này cho đến khi đủ điều kiện xuất.'
       : 'Sau khi tải file xuất trong lịch sử, đơn sẽ được đánh dấu đã xuất và hiện ở đây.';
@@ -51,11 +51,20 @@ const initialLead = result
     : `${result.total} đơn · chờ 10 ngày sau khi gửi`
   : 'Xuất HĐĐT';
 const initialCanExport = (tab === 'ready' || tab === 'done') && (result?.total ?? 0) > 0;
+const initialCanExportAllReady = tab === 'ready' && (result?.counts.ready ?? 0) > 0;
 const initialExportLabel = tab === 'done' ? 'Tạo lại Excel' : 'Xuất HĐĐT';
 ---
 
 <AdminLayout title="Xuất hóa đơn điện tử">
   <div slot="action" class="order-page-actions">
+    <button
+      class="btn btn-primary"
+      type="button"
+      data-invoice-export-all-ready
+      hidden={!initialCanExportAllReady}
+    >
+      Xuất tất cả đến hạn
+    </button>
     <button
       class="btn btn-primary"
       type="button"
@@ -140,6 +149,7 @@ const initialExportLabel = tab === 'done' ? 'Tạo lại Excel' : 'Xuất HĐĐT
   const lead = document.querySelector('[data-invoice-lead]');
   const flash = document.querySelector<HTMLElement>('[data-invoice-flash]');
   const exportBtn = document.querySelector<HTMLButtonElement>('[data-invoice-export]');
+  const exportAllReadyBtn = document.querySelector<HTMLButtonElement>('[data-invoice-export-all-ready]');
   const exportDialog = document.querySelector('[data-invoice-export-dialog]');
   const exportList = document.querySelector('[data-invoice-export-list]');
   const exportStatus = document.querySelector('[data-invoice-export-status]');
@@ -378,6 +388,10 @@ const initialExportLabel = tab === 'done' ? 'Tạo lại Excel' : 'Xuất HĐĐT
       exportBtn.textContent = board.dataset.exportLabel || 'Xuất HĐĐT';
       exportBtn.disabled = true;
     }
+    if (exportAllReadyBtn) {
+      exportAllReadyBtn.hidden = board.dataset.canExportAllReady !== '1';
+      exportAllReadyBtn.disabled = false;
+    }
   }
 
   function syncBar(board: HTMLElement) {
@@ -451,6 +465,73 @@ const initialExportLabel = tab === 'done' ? 'Tạo lại Excel' : 'Xuất HĐĐT
       setExportStatus(`Đã tạo ${data.filename}. Bấm Tải xuống để đánh dấu đã xuất.`, 'ok');
     } catch {
       showError(board, 'Không xuất được. Kiểm tra mạng và thử lại.');
+      if (exportBtn) exportBtn.disabled = selectedIds(board).length === 0;
+    }
+  }
+
+  async function createExportAllReady(board: HTMLElement) {
+    const csrf = board.dataset.csrf || '';
+    const exportUrl = board.dataset.exportUrl || EXPORTS;
+    const max = Number(board.dataset.max || 100);
+    const readyCount = Number(board.dataset.readyCount || '0');
+    if (!(readyCount > 0)) {
+      showError(board, 'Không có đơn đến hạn.');
+      return;
+    }
+    const willExport = Math.min(readyCount, max);
+    const confirmText =
+      readyCount > max
+        ? `Xuất ${willExport}/${readyCount} đơn đến hạn (tối đa ${max}/lần)? Còn lại xuất lần sau.`
+        : `Xuất tất cả ${readyCount} đơn đến hạn?`;
+    if (!window.confirm(confirmText)) return;
+
+    if (exportAllReadyBtn) exportAllReadyBtn.disabled = true;
+    if (exportBtn) exportBtn.disabled = true;
+    const body = new FormData();
+    body.set('csrf', csrf);
+    body.set('intent', 'create_ready_all');
+    try {
+      const res = await fetch(exportUrl, {
+        method: 'POST',
+        body,
+        credentials: 'same-origin',
+        headers: { accept: 'application/json' },
+      });
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+        filename?: string;
+        orderCount?: number;
+        remaining?: number;
+      } | null;
+      if (!res.ok || !data?.ok) {
+        showError(board, data?.error || 'Không xuất được.');
+        if (exportAllReadyBtn) exportAllReadyBtn.disabled = false;
+        if (exportBtn) exportBtn.disabled = selectedIds(board).length === 0;
+        return;
+      }
+      const remaining = data.remaining ?? 0;
+      if (flash) {
+        flash.hidden = false;
+        flash.textContent =
+          remaining > 0
+            ? `Đã tạo ${data.filename} (${data.orderCount} đơn). Còn ${remaining} đơn đến hạn — xuất tiếp sau khi tải file.`
+            : `Đã tạo ${data.filename} (${data.orderCount} đơn). Tải xuống trong lịch sử để đánh dấu đã xuất.`;
+      }
+      for (const box of checks(board)) box.checked = false;
+      syncBar(board);
+      if (exportAllReadyBtn) exportAllReadyBtn.disabled = false;
+      cache.clear();
+      await openExportHistory();
+      setExportStatus(
+        remaining > 0
+          ? `Đã tạo ${data.filename} (${data.orderCount} đơn, còn ${remaining}). Bấm Tải xuống để đánh dấu đã xuất.`
+          : `Đã tạo ${data.filename}. Bấm Tải xuống để đánh dấu đã xuất.`,
+        'ok',
+      );
+    } catch {
+      showError(board, 'Không xuất được. Kiểm tra mạng và thử lại.');
+      if (exportAllReadyBtn) exportAllReadyBtn.disabled = false;
       if (exportBtn) exportBtn.disabled = selectedIds(board).length === 0;
     }
   }
@@ -543,6 +624,10 @@ const initialExportLabel = tab === 'done' ? 'Tạo lại Excel' : 'Xuất HĐĐT
       exportBtn.hidden = true;
       exportBtn.disabled = true;
     }
+    if (exportAllReadyBtn) {
+      exportAllReadyBtn.hidden = true;
+      exportAllReadyBtn.disabled = true;
+    }
   }
 
   async function softNavigate(listHref: string, opts: { push: boolean }) {
@@ -618,6 +703,12 @@ const initialExportLabel = tab === 'done' ? 'Tạo lại Excel' : 'Xuất HĐĐT
     const board = boardEl();
     if (!board) return;
     void createExport(board, selectedIds(board));
+  });
+
+  exportAllReadyBtn?.addEventListener('click', () => {
+    const board = boardEl();
+    if (!board) return;
+    void createExportAllReady(board);
   });
 
   window.addEventListener('popstate', () => {

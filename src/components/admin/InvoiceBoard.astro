@@ -44,6 +44,7 @@ function tabHref(value: InvoiceTab, pageNum = 1) {
 
 const canExport = tab === 'ready' || tab === 'done';
 const total = result?.total ?? 0;
+const readyCount = result?.counts.ready ?? 0;
 const lead = result
   ? searching
     ? `${total} đơn · tìm “${query}”`
@@ -51,6 +52,7 @@ const lead = result
   : 'Xuất HĐĐT';
 const exportLabel = tab === 'done' ? 'Tạo lại Excel' : 'Xuất HĐĐT';
 const showExport = canExport && total > 0;
+const showExportAllReady = tab === 'ready' && readyCount > 0;
 ---
 
 <div
@@ -58,6 +60,8 @@ const showExport = canExport && total > 0;
   data-tab={tab}
   data-lead={lead}
   data-can-export={showExport ? '1' : '0'}
+  data-can-export-all-ready={showExportAllReady ? '1' : '0'}
+  data-ready-count={String(readyCount)}
   data-export-label={exportLabel}
   data-csrf={csrfToken}
   data-export-url={routes.adminInvoicesExport}
@@ -110,7 +114,7 @@ const showExport = canExport && total > 0;
       ) : (
         <>
           <ul class="cms-empty-points">
-            <li>Chỉ lấy đơn đã gửi hàng, không gồm đơn gửi bù.</li>
+            <li>Chỉ lấy đơn đã gửi hàng (gồm cả đơn gửi bù).</li>
             <li>Đủ 10 ngày kể từ ngày gửi mới vào tab Cần xuất.</li>
             <li>Tải file trong lịch sử HĐĐT mới đánh dấu đơn đã xuất.</li>
           </ul>
