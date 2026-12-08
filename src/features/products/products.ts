@@ -8,7 +8,8 @@ import { routes } from '../../lib/routes';
 import { listingMediaKey } from '../media/files';
 import { mediaMapByIds } from '../media/media';
 import { PRODUCT_MARGIN_HIGH, PRODUCT_MARGIN_LOW, type RecipeLine } from '../materials/costing';
-import { insertRecipe, recipeWrites, validateRecipe } from '../materials/recipes';
+import { insertRecipe, loadRecipe, recipeWrites, validateRecipe } from '../materials/recipes';
+import { slugify } from '../posts/slug';
 import { normalizeCordType, type CordType } from './cord';
 import {
   listProductCategoryIds,
@@ -354,6 +355,69 @@ export async function getProduct(db: AppDb, id: number) {
     albumIds: album.map((item) => item.mediaId),
     categoryIds: categoryIds.length > 0 ? categoryIds : product.categoryId ? [product.categoryId] : [],
   };
+}
+
+/** Tên bản sao — giữ trong giới hạn form (160). */
+export function copyProductName(name: string): string {
+  const suffix = ' (bản sao)';
+  return `${name.trim().slice(0, 160 - suffix.length)}${suffix}`;
+}
+
+/**
+ * Nhân bản SP: copy nội dung/công thức/ảnh (cùng media_id), slug mới,
+ * inactive + noindex, reset sold/rating/tồn. Không copy bình luận / collection.
+ */
+export async function duplicateProduct(
+  db: AppDb,
+  id: number,
+  now = Date.now(),
+): Promise<{ ok: true; id: number } | { ok: false; error: string }> {
+  const current = await getProduct(db, id);
+  if (!current) return { ok: false, error: 'Không tìm thấy sản phẩm.' };
+  const slug = await unusedCopySlug(db, current.slug);
+  if (!slug) return { ok: false, error: 'Không tạo được đường dẫn cho bản sao.' };
+  const recipe = await loadRecipe(db, id);
+  const created = await createProduct(
+    db,
+    {
+      name: copyProductName(current.name),
+      slug,
+      price: current.price,
+      comparePrice: current.comparePrice,
+      categoryIds: current.categoryIds,
+      cordType: current.cordType,
+      audience: current.audience,
+      description: current.description,
+      coverMediaId: current.coverMediaId,
+      albumIds: current.albumIds,
+      recipe: recipe.map((line) => ({ materialId: line.materialId, quantity: line.quantity })),
+      status: 'inactive',
+      sortOrder: current.sortOrder,
+      stockQty: 0,
+      soldBase: 0,
+      rating: 0,
+      seoTitle: current.seoTitle,
+      metaDescription: current.metaDescription,
+      robots: 'noindex',
+    },
+    now,
+  );
+  if (!created.ok) return created;
+  // optionsJson không nằm trong ProductInput/form — copy riêng nếu gốc có dữ liệu.
+  if (current.optionsJson && current.optionsJson !== '[]') {
+    await db.update(products).set({ optionsJson: current.optionsJson, updatedAt: now }).where(eq(products.id, created.id));
+  }
+  return created;
+}
+
+async function unusedCopySlug(db: AppDb, base: string): Promise<string | null> {
+  const stem = slugify(`${base}-ban-sao`) || 'ban-sao';
+  for (let n = 1; n <= 20; n += 1) {
+    const candidate = n === 1 ? stem : slugify(`${stem}-${n}`);
+    if (!candidate) continue;
+    if (!(await slugAvailable(db, candidate, null))) return candidate;
+  }
+  return null;
 }
 
 export async function createProduct(

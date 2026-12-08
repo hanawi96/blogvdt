@@ -43,9 +43,10 @@ interface Props {
   recipeOptions: MaterialOption[];
   recipeLines: CostedLine[];
   deleteAction?: string;
+  copyAction?: string;
 }
 
-const { csrf, action, values, errors, formError, categories, photos, recipeOptions, recipeLines, deleteAction } = Astro.props;
+const { csrf, action, values, errors, formError, categories, photos, recipeOptions, recipeLines, deleteAction, copyAction } = Astro.props;
 const selectedCategoryIds = new Set(values.categoryIds);
 ---
 
@@ -181,6 +182,13 @@ const selectedCategoryIds = new Set(values.categoryIds);
     <ProductRecipe client:load options={recipeOptions} lines={recipeLines} error={errors.recipe ?? ''} materialsHref={routes.adminMaterials} />
     <div class="product-editor-actions">
       <button class="btn btn-primary" type="submit">Lưu sản phẩm</button>
+      {
+        copyAction && (
+          <button class="btn" type="submit" formaction={copyAction} formmethod="post">
+            Sao chép
+          </button>
+        )
+      }
       {
         deleteAction && (
           <button

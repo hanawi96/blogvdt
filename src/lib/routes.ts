@@ -55,6 +55,7 @@ export const routes = {
   adminPostCopy: (id: number) => `/admin/posts/${id}/copy`,
   adminPostCategory: (id: number) => `/admin/posts/${id}/category`,
   adminProduct: (id: number) => `/admin/products/${id}`,
+  adminProductCopy: (id: number) => `/admin/products/${id}/copy`,
   adminProductDelete: (id: number) => `/admin/products/${id}/delete`,
   adminOrder: (id: number) => `/admin/orders/${id}`,
   adminOrderEdit: (id: number) => `/admin/orders/${id}/edit`,

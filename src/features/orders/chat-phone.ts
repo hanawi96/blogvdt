@@ -162,3 +162,12 @@ export async function dismissChatPhone(
     .where(and(eq(chatPhoneMaps.channel, input.channel), eq(chatPhoneMaps.chatId, chatId)));
   return { ok: true };
 }
+
+/** Bỏ qua toàn bộ hội thoại đang chờ tạo đơn (pending = 1). */
+export async function dismissAllPendingChatPhones(db: AppDb, now = Date.now()): Promise<{ ok: true }> {
+  await db
+    .update(chatPhoneMaps)
+    .set({ dismissedAt: now, pending: false })
+    .where(eq(chatPhoneMaps.pending, true));
+  return { ok: true };
+}

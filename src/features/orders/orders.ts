@@ -25,6 +25,7 @@ import {
   type CartOrderDraft,
   type OrderDraft,
 } from './order';
+import { orderFtsMatchQuery, orderFtsMatchSql, removeOrderFts, syncOrderFts } from './order-search';
 
 export { orderSearchTerm };
 import type { FieldErrors } from '../../lib/validation/errors';
@@ -344,25 +345,9 @@ function orderListWhere(filters: OrderListFilters) {
     if (ORDER_CODE_SEARCH_RE.test(code)) {
       shared.push(eq(orders.code, code));
     } else {
-      const textLike = `%${term.text}%`;
-      shared.push(
-        or(
-          like(orders.code, textLike),
-          like(orders.customerName, textLike),
-          like(orders.phone, textLike),
-          like(orders.productName, textLike),
-          like(orders.note, textLike),
-          like(orders.internalNote, textLike),
-          sql`exists (
-            select 1 from order_items as oi
-            where oi.order_id = ${orders.id}
-              and (
-                oi.product_name like ${textLike}
-                or ifnull(oi.note, '') like ${textLike}
-              )
-          )`,
-        ),
-      );
+      const match = orderFtsMatchQuery(term.text);
+      // Không còn token sau fold → không khớp (tránh quét cả bảng).
+      shared.push(match ? orderFtsMatchSql(match) : sql`0`);
     }
   }
   if (filters.start !== null) shared.push(gte(orders.createdAt, filters.start));
@@ -973,6 +958,7 @@ export async function deleteOrder(
         ]
       : []),
   ]);
+  await removeOrderFts(db, id);
   await refreshChatPhonePendingByPhone(db, current.phone);
   return { ok: true };
 }
@@ -1005,6 +991,7 @@ export async function updateOrderNote(
   const next = text || null;
   if (current.internalNote !== next) {
     await db.update(orders).set({ internalNote: next, updatedAt: now }).where(eq(orders.id, id));
+    await syncOrderFts(db, id);
   }
   return { ok: true };
 }
@@ -1040,6 +1027,7 @@ export async function updateStaffOrderCustomer(
       updatedAt: now,
     })
     .where(eq(orders.id, id));
+  await syncOrderFts(db, id);
   if (previousPhone !== parsed.phone) {
     await refreshChatPhonePendingByPhone(db, previousPhone);
     await refreshChatPhonePendingByPhone(db, parsed.phone);
@@ -1466,6 +1454,16 @@ export async function placeOrder(
             throw error;
           }
         }
+        const placedId = inserted[0]?.id;
+        if (placedId) {
+          try {
+            await syncOrderFts(db, placedId);
+          } catch (error) {
+            await db.delete(orderItems).where(eq(orderItems.orderId, placedId));
+            await db.delete(orders).where(eq(orders.id, placedId));
+            throw error;
+          }
+        }
         await clearChatPhonePendingByPhone(db, draft.phone);
         return { ok: true, code };
       } catch (error) {
@@ -1590,6 +1588,13 @@ export async function placeCartOrder(
             })),
           );
         } catch (error) {
+          await db.delete(orders).where(eq(orders.id, orderId));
+          throw error;
+        }
+        try {
+          await syncOrderFts(db, orderId);
+        } catch (error) {
+          await db.delete(orderItems).where(eq(orderItems.orderId, orderId));
           await db.delete(orders).where(eq(orders.id, orderId));
           throw error;
         }
@@ -1860,8 +1865,11 @@ export async function createStaffOrder(
       // Luôn ghi order_items để giữ lưu ý từng SP (kể cả đơn 1 dòng).
       try {
         await db.insert(orderItems).values(itemValues(orderId, draft.lines));
+        await syncOrderFts(db, orderId);
       } catch (error) {
+        await db.delete(orderItems).where(eq(orderItems.orderId, orderId));
         await db.delete(orders).where(eq(orders.id, orderId));
+        await removeOrderFts(db, orderId);
         throw error;
       }
       await clearChatPhonePendingByPhone(db, draft.phone);
@@ -1977,6 +1985,7 @@ export async function updateStaffOrder(
     await releaseDiscountSlot(db, slot.id, now);
     throw error;
   }
+  await syncOrderFts(db, id);
   if (current.phone !== draft.phone) {
     await refreshChatPhonePendingByPhone(db, current.phone);
     await refreshChatPhonePendingByPhone(db, draft.phone);
@@ -2070,6 +2079,7 @@ export async function updateStaffOrderLines(
     await releaseDiscountSlot(db, slot.id, now);
     throw error;
   }
+  await syncOrderFts(db, id);
   return { ok: true };
 }
 

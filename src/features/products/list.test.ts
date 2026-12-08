@@ -4,6 +4,7 @@ import { cordCardLabel, productCardName } from './cord';
 import { parseProductForm, ratingFormValue } from './form';
 import { productMarginAttr, productMarginBand } from '../materials/costing';
 import {
+  copyProductName,
   DEFAULT_PRODUCT_LIST_SORT,
   productAdminQuery,
   productListCord,
@@ -15,6 +16,12 @@ import {
 import { isPubliclySellable, productAdminStatusLabel, productAdminStatusTone } from './status';
 
 describe('danh sách sản phẩm', () => {
+  it('tên bản sao gắn hậu tố và cắt trong giới hạn 160', () => {
+    expect(copyProductName('Vòng tơ tằm')).toBe('Vòng tơ tằm (bản sao)');
+    expect(copyProductName(`  ${'a'.repeat(200)}  `).length).toBe(160);
+    expect(copyProductName('a'.repeat(200)).endsWith(' (bản sao)')).toBe(true);
+  });
+
   it('chỉ nhận các kiểu sắp xếp đã định', () => {
     expect(productListSort('price-desc')).toBe('price-desc');
     expect(productListSort('stock-asc')).toBe('stock-asc');

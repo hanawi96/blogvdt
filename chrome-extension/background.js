@@ -342,6 +342,10 @@ async function dismissPendingChatPhone(channel, chatId) {
   return withCsrfPost('/admin/orders/chat-phone-pending', { channel, chatId });
 }
 
+async function clearPendingChatPhones() {
+  return withCsrfPost('/admin/orders/chat-phone-pending', { clearAll: true });
+}
+
 async function phoneSavedStatus(phones) {
   if (!Array.isArray(phones) || phones.length === 0) {
     return { ok: true, items: [] };
@@ -510,6 +514,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     typeof message.chatId === 'string'
   ) {
     dismissPendingChatPhone(message.channel, message.chatId).then(sendResponse);
+    return true;
+  }
+  if (message?.type === 'vdt-clear-pending-chats') {
+    clearPendingChatPhones().then(sendResponse);
     return true;
   }
   if (message?.type === 'vdt-phone-saved-status' && Array.isArray(message.phones)) {

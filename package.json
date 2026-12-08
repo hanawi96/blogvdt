@@ -36,7 +36,8 @@
     "media:verify:local": "node scripts/verify-media-variants.mjs",
     "feedback:sync:remote:dry": "node scripts/sync-feedback-to-remote.mjs",
     "feedback:sync:remote": "node scripts/sync-feedback-to-remote.mjs --apply",
-    "orders:backfill:province:local": "node scripts/backfill-order-province.mjs"
+    "orders:backfill:province:local": "node scripts/backfill-order-province.mjs",
+    "orders:backfill:fts:local": "node scripts/backfill-orders-fts.mjs"
   },
   "dependencies": {
     "@astrojs/cloudflare": "^14.3.4",

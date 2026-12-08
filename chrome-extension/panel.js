@@ -3686,10 +3686,10 @@
       return;
     }
     if (data.type === 'vdt-fill-address') {
-      // Đang sửa đơn: không nhận địa chỉ từ chat khác cho tới khi xác nhận đổi chat / hủy sửa.
-      if (isEditing()) return;
+      // Pin/dblclick luôn chủ động — cho phép thay địa chỉ cả khi đang sửa đơn.
+      // (Đổi chat lúc sửa đã được chặn ở vdt-fill-customer / offerEditChatSwitch.)
       if (draftProtectActive() && addressSelection.provinceCode) {
-        // Vừa restore draft — không đè địa chỉ đã lưu.
+        // Race sau restore draft khi tạo đơn — không đè địa chỉ draft vừa nạp.
         return;
       }
       if (typeof data.phone === 'string' && data.phone.trim()) {

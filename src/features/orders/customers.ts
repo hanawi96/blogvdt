@@ -7,6 +7,7 @@ import { routes } from '../../lib/routes';
 import { activityWrite, commitWrites, type ActivityActor } from '../activity/log';
 import { readWeightScale, weightChips, weightExtras, type WeightScale } from '../products/weight';
 import { isUniqueViolation, normalizePhone, orderSearchTerm, readCustomer } from './order';
+import { syncOrdersFts } from './order-search';
 import { canEditOrderProducts } from './staff';
 import { FULFILL_STATUS_LABELS, fulfillStatusOf, orderShippedBadgeLabel, orderStatusLabel } from './status';
 
@@ -171,6 +172,13 @@ export async function updateCustomerProfile(
       );
     }
     await commitWrites(db, writes);
+    if (parsed.phone !== row.phone) {
+      const linked = await db.select({ id: orders.id }).from(orders).where(eq(orders.customerId, id));
+      await syncOrdersFts(
+        db,
+        linked.map((item) => item.id),
+      );
+    }
   } catch (error) {
     if (isUniqueViolation(error)) return { ok: false, error: 'Số điện thoại đã thuộc khách khác.' };
     throw error;

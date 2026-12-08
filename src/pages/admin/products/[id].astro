@@ -121,6 +121,7 @@ function valuesFrom(form: FormData) {
   <ProductForm
     csrf={session.csrfToken}
     action={routes.adminProduct(id)}
+    copyAction={routes.adminProductCopy(id)}
     deleteAction={routes.adminProductDelete(id)}
     {values}
     {errors}

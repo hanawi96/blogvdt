@@ -22,5 +22,6 @@ describe('chat-phone pending materialize', () => {
     expect(typeof mod.clearChatPhonePendingByPhone).toBe('function');
     expect(typeof mod.refreshChatPhonePendingByPhone).toBe('function');
     expect(typeof mod.listPendingChatPhones).toBe('function');
+    expect(typeof mod.dismissAllPendingChatPhones).toBe('function');
   });
 });

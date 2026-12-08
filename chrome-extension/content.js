@@ -2403,6 +2403,24 @@ function dismissPending(channel, chatId) {
   });
 }
 
+function clearAllPending() {
+  const count = pendingChatState.count;
+  if (count <= 0) return Promise.resolve();
+  const label = count > 99 ? '99+' : String(count);
+  if (!window.confirm(`Clear toàn bộ ${label} SĐT chưa có đơn?`)) return Promise.resolve();
+  return runtimeSend({ type: 'vdt-clear-pending-chats' }).then((result) => {
+    if (!isExtensionAlive()) return;
+    if (!result?.ok) {
+      showToast(result?.error || 'Không clear được danh sách.');
+      return;
+    }
+    applyPendingListResult(result?.count != null ? result : { ok: true, count: 0, items: [] });
+    pendingPanelOpen = false;
+    renderPendingUi(ensureRoot());
+    showToast('Đã clear danh sách chờ.');
+  });
+}
+
 function openPendingItem(channel, chatId, phone) {
   pendingPanelOpen = false;
   renderPendingUi(ensureRoot());
@@ -3840,7 +3858,10 @@ function ensureRoot() {
       <div class="vdt-pending-panel" data-vdt-pending-panel hidden>
         <div class="vdt-pending-head">
           <span>SĐT chưa có đơn</span>
-          <button type="button" data-vdt-pending-close title="Đóng">Đóng</button>
+          <div class="vdt-pending-head-actions">
+            <button type="button" data-vdt-pending-clear title="Clear toàn bộ danh sách">Clear</button>
+            <button type="button" data-vdt-pending-close title="Đóng">Đóng</button>
+          </div>
         </div>
         <ul class="vdt-pending-list" data-vdt-pending-list></ul>
       </div>
@@ -3880,6 +3901,9 @@ function ensureRoot() {
   root.querySelector('[data-vdt-pending-close]')?.addEventListener('click', () => {
     pendingPanelOpen = false;
     renderPendingUi(root);
+  });
+  root.querySelector('[data-vdt-pending-clear]')?.addEventListener('click', () => {
+    void clearAllPending();
   });
   root.addEventListener('click', (event) => {
     const target = event.target instanceof Element ? event.target : null;

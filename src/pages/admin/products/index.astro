@@ -1,8 +1,10 @@
 ---
 import AdminLayout from '../../../layouts/AdminLayout.astro';
+import AdminCopyIcon from '../../../components/admin/AdminCopyIcon.astro';
 import AdminDeleteIcon from '../../../components/admin/AdminDeleteIcon.astro';
 import AdminEditIcon from '../../../components/admin/AdminEditIcon.astro';
 import AdminPlusIcon from '../../../components/admin/AdminPlusIcon.astro';
+import AdminViewIcon from '../../../components/admin/AdminViewIcon.astro';
 import { listTopSellingProducts, searchActiveProducts } from '../../../features/posts/product-cards';
 import { productMarginAttr, profitOf } from '../../../features/materials/costing';
 import { loadProductCosts } from '../../../features/materials/recipes';
@@ -59,7 +61,9 @@ const marginFilter = productListMargin(Astro.url.searchParams.get('margin'));
 const page = Number(Astro.url.searchParams.get('page') ?? '1');
 const cardsView = view === 'cards';
 const deleted = Astro.url.searchParams.get('deleted') === '1';
-const bulkError = Astro.url.searchParams.get('error') === 'bulk';
+const listError = Astro.url.searchParams.get('error') ?? '';
+const bulkError = listError === 'bulk';
+const copyError = listError === 'copy';
 const bulkParam = Astro.url.searchParams.get('bulk') ?? '';
 const bulkCount = Math.max(0, Number(Astro.url.searchParams.get('n')) || 0);
 const bulkStatus = isProductStatus(bulkParam) ? bulkParam : null;
@@ -215,6 +219,7 @@ function listHref(nextView: 'list' | 'cards'): string {
     {bulkError && (
       <p class="error-text mb-4" role="alert" data-admin-flash>Không thực hiện được thao tác hàng loạt. Chọn tối đa {PRODUCT_BULK_MAX} sản phẩm rồi thử lại.</p>
     )}
+    {copyError && <p class="error-text mb-4" role="alert" data-admin-flash>Không sao chép được sản phẩm.</p>}
     {loadError && <p class="error-text" role="alert">{loadError}</p>}
     {
       result && (
@@ -442,6 +447,12 @@ function listHref(nextView: 'list' | 'cards'): string {
                                 <a class="category-list-edit" href={routes.adminProduct(product.id)} aria-label="Sửa" title="Sửa">
                                   <AdminEditIcon />
                                 </a>
+                                <form method="post" action={routes.adminProductCopy(product.id)} data-busy>
+                                  <input type="hidden" name="csrf" value={csrfToken} />
+                                  <button class="category-list-edit" type="submit" data-keep-label="true" aria-label="Sao chép" title="Sao chép">
+                                    <AdminCopyIcon />
+                                  </button>
+                                </form>
                                 <form
                                   method="post"
                                   action={routes.adminProductDelete(product.id)}
@@ -463,7 +474,16 @@ function listHref(nextView: 'list' | 'cards'): string {
                                     <AdminDeleteIcon />
                                   </button>
                                 </form>
-                                <a class="product-list-view" href={routes.product(product.slug)} target="_blank" rel="noopener">Xem</a>
+                                <a
+                                  class="category-list-edit"
+                                  href={routes.product(product.slug)}
+                                  target="_blank"
+                                  rel="noopener"
+                                  aria-label="Xem"
+                                  title="Xem"
+                                >
+                                  <AdminViewIcon />
+                                </a>
                               </div>
                             </div>
                           </li>
@@ -578,6 +598,11 @@ function listHref(nextView: 'list' | 'cards'): string {
                                 <a class="category-list-edit" href={routes.adminProduct(product.id)} aria-label="Sửa" title="Sửa">
                                   <AdminEditIcon />
                                 </a>
+                                <span class="post-actions-sep" aria-hidden="true">|</span>
+                                <form method="post" action={routes.adminProductCopy(product.id)} data-busy>
+                                  <input type="hidden" name="csrf" value={csrfToken} />
+                                  <button class="product-list-view" type="submit">Sao chép</button>
+                                </form>
                                 <span class="post-actions-sep" aria-hidden="true">|</span>
                                 <form
                                   method="post"
