@@ -2727,6 +2727,22 @@
   .confirm-dialog {
     width: min(26rem, calc(100% - 2rem));
   }
+  .order-spx-name-limit-dialog {
+    width: min(32rem, calc(100% - 2rem));
+  }
+  .order-spx-name-limit-list {
+    margin: 0;
+    padding-left: 1.1rem;
+    display: grid;
+    gap: 0.25rem;
+    color: var(--color-ink);
+    max-height: 10rem;
+    overflow: auto;
+  }
+  .order-spx-name-limit-actions {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
   .category-dialog {
     width: min(36rem, calc(100% - 2rem));
   }

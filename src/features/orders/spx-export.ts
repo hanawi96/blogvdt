@@ -7,6 +7,9 @@ import { formatShipLabel, isShipLaterFuture } from './staff';
 
 export const SPX_SHEET_NAME = 'Tạo đơn (địa chỉ mới)';
 
+/** Giới hạn độ dài cột *Tên sản phẩm theo SPX (mỗi Unicode code point = 1 ký tự). */
+export const SPX_PRODUCT_NAME_MAX = 256;
+
 export const SPX_HEADERS = [
   '*Mã đơn hàng',
   '*Tên người nhận',
@@ -38,6 +41,27 @@ export const SPX_HEADERS = [
   'Nhắc nhở điền đúng số tiền COD',
   'Đơn chỉ hoàn thành nếu ở dưới hiện "Đủ điều kiện"',
 ] as const;
+
+export const SPX_PRODUCT_NAME_CELL = SPX_HEADERS.indexOf('*Tên sản phẩm');
+export const SPX_ORDER_CODE_CELL = SPX_HEADERS.indexOf('*Mã đơn hàng');
+
+export type SpxLongNameMode = 'ask' | 'allow' | 'skip';
+
+export type SpxOverLimitName = {
+  orderId: number;
+  code: string;
+  length: number;
+};
+
+/** Đếm ký tự Unicode (mỗi code point = 1; gồm *, [, ], ★, chữ có dấu…). */
+export function spxCharCount(text: string): number {
+  return Array.from(text).length;
+}
+
+export function readSpxLongNameMode(value: FormDataEntryValue | null | undefined): SpxLongNameMode {
+  if (value === 'allow' || value === 'skip') return value;
+  return 'ask';
+}
 
 const DEFAULT_WEIGHT_KG = 0.5;
 const DEFAULT_LENGTH_CM = 15;
@@ -117,7 +141,15 @@ export function resolveSpxAddress(
   return null;
 }
 
-/** Khớp mẫu SPX: [NGUỒN][HÀNG GỬI LẠI?][VÒNG DÂU TẰM] - [SP -- Size: …] --- [LƯU Ý TỔNG: …] */
+const BO_DAU_MARK = '********';
+const BO_DAU_NAME_RE = /bó\s*dâu/i;
+
+/** Dòng SP là bó dâu — ưu tiên nổi trên phiếu SPX khi đóng hàng. */
+export function isBoDauProductName(name: string): boolean {
+  return BO_DAU_NAME_RE.test(name);
+}
+
+/** Khớp mẫu SPX: [NGUỒN][★CÓ BÓ DÂU★?][HÀNG GỬI LẠI?][VÒNG DÂU TẰM] - [SP -- Size: …] --- [LƯU Ý TỔNG: …] */
 export function formatSpxProductName(
   order: Pick<SpxExportOrder, 'productName' | 'quantity' | 'optionLabel' | 'note' | 'lines' | 'fulfillStatus' | 'source'>,
 ): string {
@@ -125,16 +157,21 @@ export function formatSpxProductName(
     order.lines.length > 0
       ? order.lines
       : [{ productName: order.productName, quantity: order.quantity, optionLabel: order.optionLabel, note: null }];
-  const parts = lines.map((line) => {
+  const ranked = [...lines].sort((a, b) => Number(isBoDauProductName(b.productName)) - Number(isBoDauProductName(a.productName)));
+  const hasBoDau = ranked.some((line) => isBoDauProductName(line.productName));
+  const parts = ranked.map((line) => {
     const size = line.optionLabel ? ` -- Size: ${line.optionLabel}` : '';
     const lineNote = line.note?.trim();
     const notePart = lineNote ? ` - LƯU Ý: ${lineNote}` : '';
-    return `[${line.productName}${size} - Số lượng: ${line.quantity}${notePart}]`;
+    const body = `${line.productName}${size} - Số lượng: ${line.quantity}${notePart}`;
+    if (!isBoDauProductName(line.productName)) return `[${body}]`;
+    return `[${BO_DAU_MARK} ${body} ${BO_DAU_MARK}]`;
   });
   const sourcePrefix = order.source ? (SPX_SOURCE_PREFIX[order.source] ?? '') : '';
+  const boDauPrefix = hasBoDau ? '[★CÓ BÓ DÂU★]' : '';
   const brand = '[VÒNG DÂU TẰM]';
   const reshipPrefix = order.fulfillStatus === 'reship' ? '[HÀNG GỬI LẠI]' : '';
-  const prefix = `${sourcePrefix}${reshipPrefix}${brand}`;
+  const prefix = `${sourcePrefix}${boDauPrefix}${reshipPrefix}${brand}`;
   let text = `${prefix} - ${parts.join(' ----- ')}`;
   const orderNote = order.note?.trim();
   if (orderNote) text += ` --- [LƯU Ý TỔNG: ${orderNote}]`;
@@ -150,6 +187,43 @@ export type SpxMapResult = {
   rows: SpxMappedRow[];
   skipped: { orderId: number; code: string; reason: string }[];
 };
+
+export function listSpxOverLimitProductNames(
+  rows: readonly SpxMappedRow[],
+  max = SPX_PRODUCT_NAME_MAX,
+): SpxOverLimitName[] {
+  const out: SpxOverLimitName[] = [];
+  for (const row of rows) {
+    const name = String(row.cells[SPX_PRODUCT_NAME_CELL] ?? '');
+    const length = spxCharCount(name);
+    if (length <= max) continue;
+    out.push({
+      orderId: row.orderId,
+      code: String(row.cells[SPX_ORDER_CODE_CELL] ?? ''),
+      length,
+    });
+  }
+  return out;
+}
+
+/** `skip`: chuyển đơn tên SP quá dài sang skipped; `allow`: giữ nguyên. */
+export function applySpxLongNameMode(mapped: SpxMapResult, mode: 'allow' | 'skip'): SpxMapResult {
+  if (mode === 'allow') return mapped;
+  const over = listSpxOverLimitProductNames(mapped.rows);
+  if (over.length === 0) return mapped;
+  const drop = new Set(over.map((item) => item.orderId));
+  return {
+    rows: mapped.rows.filter((row) => !drop.has(row.orderId)),
+    skipped: [
+      ...mapped.skipped,
+      ...over.map((item) => ({
+        orderId: item.orderId,
+        code: item.code,
+        reason: `Tên sản phẩm vượt ${SPX_PRODUCT_NAME_MAX} ký tự (${item.length}).`,
+      })),
+    ],
+  };
+}
 
 export function mapOrdersToSpxRows(
   orders: SpxExportOrder[],

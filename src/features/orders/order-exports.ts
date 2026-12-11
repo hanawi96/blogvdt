@@ -3,7 +3,7 @@ import type { AppDb } from '../../lib/db/client';
 import { orderExportItems, orderExports, orderItems, orders } from '../../lib/db/schema';
 import type { AddressSelectRow } from '../address/parse';
 import { activityWrite, commitWrites, type ActivityActor } from '../activity/log';
-import type { SpxExportOrder } from './spx-export';
+import type { SpxExportOrder, SpxLongNameMode, SpxOverLimitName } from './spx-export';
 
 export type OrderExportListItem = {
   id: number;
@@ -96,6 +96,8 @@ export async function createSpxOrderExport(
     ids: number[];
     addressRows: readonly AddressSelectRow[];
     actor: ActivityActor;
+    /** ask = dừng hỏi nếu tên SP > 256; allow = xuất cả; skip = bỏ đơn dài. */
+    nameLimit?: SpxLongNameMode;
   },
   now = Date.now(),
 ): Promise<
@@ -107,14 +109,36 @@ export async function createSpxOrderExport(
       skippedCount: number;
       skipped: { orderId: number; code: string; reason: string }[];
     }
+  | {
+      ok: false;
+      needsNameConfirm: true;
+      overLimit: SpxOverLimitName[];
+      skipped: { orderId: number; code: string; reason: string }[];
+    }
   | { ok: false; error: string; skipped?: { orderId: number; code: string; reason: string }[] }
 > {
   const loaded = await loadOrdersForSpxExport(db, input.ids);
   if (loaded.length === 0) return { ok: false, error: 'Không tìm thấy đơn đã chọn.' };
 
   // Dynamic: xlsx trong spx-export làm Vite bỏ endpoint nếu import tĩnh từ pages.
-  const { mapOrdersToSpxRows, spxExportFilename, spxExportObjectKey, buildSpxWorkbookBytes } = await import('./spx-export');
-  const mapped = mapOrdersToSpxRows(loaded, input.addressRows);
+  const {
+    applySpxLongNameMode,
+    listSpxOverLimitProductNames,
+    mapOrdersToSpxRows,
+    spxExportFilename,
+    spxExportObjectKey,
+    buildSpxWorkbookBytes,
+  } = await import('./spx-export');
+  let mapped = mapOrdersToSpxRows(loaded, input.addressRows);
+  const nameLimit = input.nameLimit ?? 'ask';
+  if (nameLimit === 'ask') {
+    const overLimit = listSpxOverLimitProductNames(mapped.rows);
+    if (overLimit.length > 0) {
+      return { ok: false, needsNameConfirm: true, overLimit, skipped: mapped.skipped };
+    }
+  } else {
+    mapped = applySpxLongNameMode(mapped, nameLimit);
+  }
   if (mapped.rows.length === 0) {
     return {
       ok: false,

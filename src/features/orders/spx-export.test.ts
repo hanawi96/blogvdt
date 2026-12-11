@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { AddressSelectRow } from '../address/parse';
 import {
+  applySpxLongNameMode,
   formatSpxProductName,
+  listSpxOverLimitProductNames,
   mapOrdersToSpxRows,
+  SPX_PRODUCT_NAME_CELL,
+  SPX_PRODUCT_NAME_MAX,
+  spxCharCount,
   spxCodForOrder,
   spxExportFilename,
   type SpxExportOrder,
+  type SpxMappedRow,
 } from './spx-export';
 
 const addressRows: AddressSelectRow[] = [
@@ -182,6 +188,25 @@ describe('mapOrdersToSpxRows', () => {
     );
   });
 
+  it('bó dâu: tiền tố ★CÓ BÓ DÂU★, đưa lên đầu, bọc ********', () => {
+    expect(
+      formatSpxProductName({
+        productName: 'fallback',
+        quantity: 1,
+        optionLabel: null,
+        note: null,
+        fulfillStatus: null,
+        source: 'zalo',
+        lines: [
+          { productName: 'Trơn mix 2 bi bạc', quantity: 1, optionLabel: '3kg', note: null },
+          { productName: 'Bó dâu 9 CÀNH', quantity: 2, optionLabel: null, note: null },
+        ],
+      }),
+    ).toBe(
+      '[ZL][★CÓ BÓ DÂU★][VÒNG DÂU TẰM] - [******** Bó dâu 9 CÀNH - Số lượng: 2 ********] ----- [Trơn mix 2 bi bạc -- Size: 3kg - Số lượng: 1]',
+    );
+  });
+
   it('map cột Lưu ý giao hàng từ note đơn', () => {
     const result = mapOrdersToSpxRows(
       [sample({ id: 1, code: 'DH1', note: 'Giao hàng buổi chiều' })],
@@ -217,5 +242,35 @@ describe('mapOrdersToSpxRows', () => {
 
   it('spxExportFilename theo ngày VN', () => {
     expect(spxExportFilename(14, Date.parse('2026-11-09T03:00:00.000Z'))).toBe('SPX_DonHang_20261109_14don.xlsx');
+  });
+
+  it('spxCharCount: mỗi ký tự *, [, ★, chữ có dấu = 1', () => {
+    const sampleName = '[ZL][★CÓ BÓ DÂU★][VÒNG DÂU TẰM] - [******** ';
+    expect(spxCharCount(sampleName)).toBe(Array.from(sampleName).length);
+    expect(spxCharCount('*')).toBe(1);
+    expect(spxCharCount('[')).toBe(1);
+    expect(spxCharCount('★')).toBe(1);
+    expect(spxCharCount('Â')).toBe(1);
+  });
+
+  it('list/skip đơn tên SP vượt 256 ký tự', () => {
+    const longName = 'x'.repeat(SPX_PRODUCT_NAME_MAX + 1);
+    const shortRow: SpxMappedRow = {
+      orderId: 1,
+      cells: Array.from({ length: SPX_PRODUCT_NAME_CELL + 1 }, (_, i) => (i === 0 ? 'DH1' : i === SPX_PRODUCT_NAME_CELL ? 'ngắn' : '')),
+    };
+    const longRow: SpxMappedRow = {
+      orderId: 2,
+      cells: Array.from({ length: SPX_PRODUCT_NAME_CELL + 1 }, (_, i) => (i === 0 ? 'DH2' : i === SPX_PRODUCT_NAME_CELL ? longName : '')),
+    };
+    expect(listSpxOverLimitProductNames([shortRow, longRow])).toEqual([
+      { orderId: 2, code: 'DH2', length: SPX_PRODUCT_NAME_MAX + 1 },
+    ]);
+    const skipped = applySpxLongNameMode({ rows: [shortRow, longRow], skipped: [] }, 'skip');
+    expect(skipped.rows.map((row) => row.orderId)).toEqual([1]);
+    expect(skipped.skipped).toEqual([
+      { orderId: 2, code: 'DH2', reason: `Tên sản phẩm vượt ${SPX_PRODUCT_NAME_MAX} ký tự (${SPX_PRODUCT_NAME_MAX + 1}).` },
+    ]);
+    expect(applySpxLongNameMode({ rows: [shortRow, longRow], skipped: [] }, 'allow').rows).toHaveLength(2);
   });
 });

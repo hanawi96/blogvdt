@@ -646,6 +646,22 @@ const duplicatePhoneFilterHref = orderAdminQuery({ status: 'unshipped', dup: tru
       </footer>
     </form>
   </dialog>
+  <dialog
+    id="order-spx-name-limit-dialog"
+    class="confirm-dialog order-spx-name-limit-dialog"
+    aria-labelledby="order-spx-name-limit-title"
+    aria-describedby="order-spx-name-limit-message"
+    data-order-spx-name-limit-dialog
+  >
+    <h2 id="order-spx-name-limit-title" class="text-lg font-semibold">Tên sản phẩm vượt 256 ký tự</h2>
+    <p id="order-spx-name-limit-message" class="mt-2 text-sm text-muted" data-order-spx-name-limit-message></p>
+    <ul class="order-spx-name-limit-list mt-3 text-sm" data-order-spx-name-limit-list></ul>
+    <div class="category-actions order-spx-name-limit-actions">
+      <button class="btn" type="button" data-order-spx-name-limit-cancel>Hủy</button>
+      <button class="btn" type="button" data-order-spx-name-limit-skip>Bỏ qua đơn dài</button>
+      <button class="btn btn-primary" type="button" data-order-spx-name-limit-allow autofocus>Xuất tiếp</button>
+    </div>
+  </dialog>
   <dialog id="order-export-dialog" class="order-export-dialog" aria-labelledby="order-export-dialog-title" data-order-export-dialog data-csrf={session.csrfToken}>
     <div class="order-export-dialog-card">
       <header class="order-export-dialog-head">
@@ -1501,7 +1517,61 @@ const duplicatePhoneFilterHref = orderAdminQuery({ status: 'unshipped', dup: tru
       unpriority: 'Bỏ ưu tiên hàng loạt sắp có.',
     };
 
-    async function runBulkExport() {
+    function askSpxLongNameConfirm(overLimit: { orderId: number; code: string; length: number }[]): Promise<'allow' | 'skip' | null> {
+      const dialog = document.querySelector('[data-order-spx-name-limit-dialog]');
+      const message = document.querySelector('[data-order-spx-name-limit-message]');
+      const list = document.querySelector('[data-order-spx-name-limit-list]');
+      const allowBtn = document.querySelector('[data-order-spx-name-limit-allow]');
+      const skipBtn = document.querySelector('[data-order-spx-name-limit-skip]');
+      const cancelBtn = document.querySelector('[data-order-spx-name-limit-cancel]');
+      if (
+        !(dialog instanceof HTMLDialogElement) ||
+        !(message instanceof HTMLElement) ||
+        !(list instanceof HTMLElement) ||
+        !(allowBtn instanceof HTMLButtonElement) ||
+        !(skipBtn instanceof HTMLButtonElement) ||
+        !(cancelBtn instanceof HTMLButtonElement)
+      ) {
+        return Promise.resolve(null);
+      }
+      message.textContent = `${overLimit.length} đơn có tên sản phẩm trên phiếu SPX dài hơn 256 ký tự. Xuất tiếp sẽ giữ các đơn này; bỏ qua sẽ loại chúng khỏi file Excel.`;
+      list.replaceChildren(
+        ...overLimit.slice(0, 12).map((item) => {
+          const li = document.createElement('li');
+          li.textContent = `${item.code}: ${item.length} ký tự`;
+          return li;
+        }),
+      );
+      if (overLimit.length > 12) {
+        const more = document.createElement('li');
+        more.textContent = `… và ${overLimit.length - 12} đơn khác`;
+        list.append(more);
+      }
+      return new Promise((resolve) => {
+        let settled = false;
+        const finish = (choice: 'allow' | 'skip' | null) => {
+          if (settled) return;
+          settled = true;
+          allowBtn.removeEventListener('click', onAllow);
+          skipBtn.removeEventListener('click', onSkip);
+          cancelBtn.removeEventListener('click', onCancel);
+          dialog.removeEventListener('close', onClose);
+          if (dialog.open) dialog.close();
+          resolve(choice);
+        };
+        const onAllow = () => finish('allow');
+        const onSkip = () => finish('skip');
+        const onCancel = () => finish(null);
+        const onClose = () => finish(null);
+        allowBtn.addEventListener('click', onAllow);
+        skipBtn.addEventListener('click', onSkip);
+        cancelBtn.addEventListener('click', onCancel);
+        dialog.addEventListener('close', onClose);
+        dialog.showModal();
+      });
+    }
+
+    async function runBulkExport(longNames: '' | 'allow' | 'skip' = '') {
       const bar = root.querySelector('[data-order-bulk]');
       if (!(bar instanceof HTMLFormElement)) return;
       const error = bar.querySelector('[data-bulk-error]');
@@ -1517,6 +1587,7 @@ const duplicatePhoneFilterHref = orderAdminQuery({ status: 'unshipped', dup: tru
       syncBulkHidden(bar);
       const body = new FormData(bar);
       body.set('bulk', 'export');
+      if (longNames) body.set('longNames', longNames);
       if (error instanceof HTMLElement) {
         error.hidden = true;
         error.textContent = '';
@@ -1534,12 +1605,22 @@ const duplicatePhoneFilterHref = orderAdminQuery({ status: 'unshipped', dup: tru
           | {
               ok?: boolean;
               error?: string;
+              needsNameConfirm?: boolean;
+              overLimit?: { orderId: number; code: string; length: number }[];
               orderCount?: number;
               skippedCount?: number;
               filename?: string;
               skipped?: { orderId: number; code: string; reason: string }[];
             }
           | null;
+        if (data?.needsNameConfirm && data.overLimit?.length) {
+          hideExportToast(0);
+          if (exportBtn) exportBtn.disabled = false;
+          const choice = await askSpxLongNameConfirm(data.overLimit);
+          if (!choice) return;
+          await runBulkExport(choice);
+          return;
+        }
         if (!response.ok || !data?.ok) {
           const message = data?.error || 'Không export được đơn hàng.';
           const failedSkipped = data?.skipped ?? [];

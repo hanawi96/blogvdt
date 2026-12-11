@@ -39,8 +39,22 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
         ids: bulk.ids,
         addressRows: ADDRESS_ROWS,
         actor: await activityActor(db, session.userId),
+        nameLimit: (() => {
+          const value = form.get('longNames');
+          return value === 'allow' || value === 'skip' ? value : 'ask';
+        })(),
       });
-      if (!result.ok) return json({ ok: false, error: result.error, skipped: result.skipped ?? [] }, 422);
+      if (!result.ok) {
+        if ('needsNameConfirm' in result && result.needsNameConfirm) {
+          return json({
+            ok: false,
+            needsNameConfirm: true,
+            overLimit: result.overLimit,
+            skipped: result.skipped,
+          });
+        }
+        return json({ ok: false, error: 'error' in result ? result.error : 'Không export được đơn hàng.', skipped: result.skipped ?? [] }, 422);
+      }
       return json({
         ok: true,
         id: result.id,
