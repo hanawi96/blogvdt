@@ -79,6 +79,7 @@ async function orderLinesPayload(db: ReturnType<typeof createDb>, orderId: numbe
       weight: String(line.optionLabel || '').trim(),
       quantity: Math.max(1, Number(line.quantity) || 1),
       note: String(line.note || '').trim(),
+      unitPrice: Math.max(0, Number(line.unitPrice) || 0),
       weightScale,
       chips: [...weightChips(weightScale)],
       extras: [...weightExtras(weightScale)],

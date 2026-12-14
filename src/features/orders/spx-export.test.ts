@@ -36,6 +36,7 @@ function sample(partial: Partial<SpxExportOrder> & Pick<SpxExportOrder, 'id' | '
     fulfillStatus: null,
     source: 'web',
     refused: 0,
+    gift: 0,
     shipOn: null,
     totalPrice: 200000,
     payState: 'cod',
@@ -137,6 +138,21 @@ describe('mapOrdersToSpxRows', () => {
         lines: [],
       }),
     ).toBe('[FB][HÀNG GỬI LẠI][VÒNG DÂU TẰM] - [Trơn mix 2 bi bạc -- Size: 3kg - Số lượng: 1]');
+  });
+
+  it('đơn quà tặng thêm tiền tố QUÀ TẶNG', () => {
+    expect(
+      formatSpxProductName({
+        productName: 'Trơn mix 2 bi bạc',
+        quantity: 1,
+        optionLabel: '3kg',
+        note: null,
+        fulfillStatus: null,
+        source: 'zalo',
+        gift: 1,
+        lines: [],
+      }),
+    ).toBe('[ZL][QUÀ TẶNG][VÒNG DÂU TẰM] - [Trơn mix 2 bi bạc -- Size: 3kg - Số lượng: 1]');
   });
 
   it('tiền tố nguồn FB / ZL / WEB / TIKTOK đứng đầu', () => {

@@ -89,6 +89,8 @@ export type SpxExportOrder = {
   source: string | null;
   /** 1 = khách không nhận — bỏ qua khi export SPX. */
   refused: number;
+  /** 1 = quà tặng — tiền tố [QUÀ TẶNG] trên tên SP. */
+  gift: number;
   shipOn: number | null;
   totalPrice: number;
   payState: string | null;
@@ -149,9 +151,11 @@ export function isBoDauProductName(name: string): boolean {
   return BO_DAU_NAME_RE.test(name);
 }
 
-/** Khớp mẫu SPX: [NGUỒN][★CÓ BÓ DÂU★?][HÀNG GỬI LẠI?][VÒNG DÂU TẰM] - [SP -- Size: …] --- [LƯU Ý TỔNG: …] */
+/** Khớp mẫu SPX: [NGUỒN][★CÓ BÓ DÂU★?][QUÀ TẶNG?][HÀNG GỬI LẠI?][VÒNG DÂU TẰM] - [SP -- Size: …] --- [LƯU Ý TỔNG: …] */
 export function formatSpxProductName(
-  order: Pick<SpxExportOrder, 'productName' | 'quantity' | 'optionLabel' | 'note' | 'lines' | 'fulfillStatus' | 'source'>,
+  order: Pick<SpxExportOrder, 'productName' | 'quantity' | 'optionLabel' | 'note' | 'lines' | 'fulfillStatus' | 'source'> & {
+    gift?: number;
+  },
 ): string {
   const lines =
     order.lines.length > 0
@@ -169,9 +173,10 @@ export function formatSpxProductName(
   });
   const sourcePrefix = order.source ? (SPX_SOURCE_PREFIX[order.source] ?? '') : '';
   const boDauPrefix = hasBoDau ? '[★CÓ BÓ DÂU★]' : '';
+  const giftPrefix = order.gift === 1 ? '[QUÀ TẶNG]' : '';
   const brand = '[VÒNG DÂU TẰM]';
   const reshipPrefix = order.fulfillStatus === 'reship' ? '[HÀNG GỬI LẠI]' : '';
-  const prefix = `${sourcePrefix}${boDauPrefix}${reshipPrefix}${brand}`;
+  const prefix = `${sourcePrefix}${boDauPrefix}${giftPrefix}${reshipPrefix}${brand}`;
   let text = `${prefix} - ${parts.join(' ----- ')}`;
   const orderNote = order.note?.trim();
   if (orderNote) text += ` --- [LƯU Ý TỔNG: ${orderNote}]`;

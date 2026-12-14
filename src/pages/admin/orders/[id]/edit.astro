@@ -108,6 +108,7 @@ if (Astro.request.method === 'POST') {
   flagForm.priority = read('priority') === 'on';
   flagForm.compensation = read('compensation') === 'on';
   flagForm.lukewarm = read('lukewarm') === 'on';
+  flagForm.gift = read('gift') === 'on';
   flagForm.shipLater = read('shipLater') === 'on';
   flagForm.shipOn = read('shipOn');
   flagForm.receiveBy = read('receiveBy');
@@ -120,6 +121,7 @@ if (Astro.request.method === 'POST') {
     priority: flagForm.priority ? 'on' : '',
     compensation: flagForm.compensation ? 'on' : '',
     lukewarm: flagForm.lukewarm ? 'on' : '',
+    gift: flagForm.gift ? 'on' : '',
     shipLater: flagForm.shipLater ? 'on' : '',
     freeShip: flagForm.freeShip ? 'on' : '',
     depositAmount: flagForm.depositAmount,

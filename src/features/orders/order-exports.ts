@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { AppDb } from '../../lib/db/client';
+import { d1Chunks, d1JsonEachIn } from '../../lib/db/d1-params';
 import { orderExportItems, orderExports, orderItems, orders } from '../../lib/db/schema';
 import type { AddressSelectRow } from '../address/parse';
 import { activityWrite, commitWrites, type ActivityActor } from '../activity/log';
@@ -43,6 +44,7 @@ export async function loadOrdersForSpxExport(db: AppDb, ids: number[]): Promise<
       fulfillStatus: orders.fulfillStatus,
       source: orders.source,
       refused: orders.refused,
+      gift: orders.gift,
       shipOn: orders.shipOn,
       totalPrice: orders.totalPrice,
       payState: orders.payState,
@@ -54,7 +56,7 @@ export async function loadOrdersForSpxExport(db: AppDb, ids: number[]): Promise<
       note: orders.note,
     })
     .from(orders)
-    .where(inArray(orders.id, ids));
+    .where(d1JsonEachIn(orders.id, ids));
   const byId = new Map(rows.map((row) => [row.id, row]));
   const ordered = ids.map((id) => byId.get(id)).filter((row): row is NonNullable<typeof row> => !!row);
 
@@ -68,7 +70,7 @@ export async function loadOrdersForSpxExport(db: AppDb, ids: number[]): Promise<
       sortOrder: orderItems.sortOrder,
     })
     .from(orderItems)
-    .where(inArray(orderItems.orderId, ordered.map((row) => row.id)))
+    .where(d1JsonEachIn(orderItems.orderId, ordered.map((row) => row.id)))
     .orderBy(orderItems.sortOrder, orderItems.id);
 
   const linesByOrder = new Map<number, SpxExportOrder['lines']>();
@@ -160,6 +162,7 @@ export async function createSpxOrderExport(
     },
   });
 
+  let exportId: number | null = null;
   try {
     const inserted = await db
       .insert(orderExports)
@@ -173,32 +176,32 @@ export async function createSpxOrderExport(
         createdAt: now,
       })
       .returning({ id: orderExports.id });
-    const exportId = inserted[0]?.id;
+    exportId = inserted[0]?.id ?? null;
     if (!exportId) throw new Error('missing export id');
 
+    const itemRows = mapped.rows.map((row) => ({
+      exportId: exportId!,
+      orderId: row.orderId,
+    }));
+    const itemInserts = d1Chunks(itemRows, 2).map((chunk) => db.insert(orderExportItems).values(chunk));
     await commitWrites(db, [
-      db.insert(orderExportItems).values(
-        mapped.rows.map((row) => ({
-          exportId,
-          orderId: row.orderId,
-        })),
-      ),
+      ...itemInserts,
       activityWrite(
         db,
         {
           actorId: input.actor.id,
           actorName: input.actor.name,
-        action: 'order.export_spx',
-        objectType: 'order',
-        objectId: String(exportId),
-        summary: `Đã tạo file SPX ${filename} (${mapped.rows.length} đơn).`,
-        createdAt: now,
-      },
-      true,
-    ),
-  ]);
+          action: 'order.export_spx',
+          objectType: 'order',
+          objectId: String(exportId),
+          summary: `Đã tạo file SPX ${filename} (${mapped.rows.length} đơn).`,
+          createdAt: now,
+        },
+        true,
+      ),
+    ]);
 
-  return {
+    return {
       ok: true,
       id: exportId,
       filename,
@@ -207,8 +210,17 @@ export async function createSpxOrderExport(
       skipped: mapped.skipped,
     };
   } catch (error) {
-    await bucket.delete(r2Key);
-    console.error(JSON.stringify({ event: 'order_export_insert_failed', name: error instanceof Error ? error.name : 'unknown' }));
+    if (exportId != null) {
+      await db.delete(orderExports).where(eq(orderExports.id, exportId)).catch(() => undefined);
+    }
+    await bucket.delete(r2Key).catch(() => undefined);
+    console.error(
+      JSON.stringify({
+        event: 'order_export_insert_failed',
+        name: error instanceof Error ? error.name : 'unknown',
+        message: error instanceof Error ? error.message.slice(0, 160) : undefined,
+      }),
+    );
     return { ok: false, error: 'Không lưu được file export.' };
   }
 }

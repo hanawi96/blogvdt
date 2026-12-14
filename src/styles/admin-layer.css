@@ -3033,6 +3033,24 @@
     color: var(--color-primary-strong);
     font-size: 0.875rem;
   }
+  .discount-list-window {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.45rem;
+  }
+  .discount-expired-badge {
+    display: inline-block;
+    padding: 0.12rem 0.4rem;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--color-danger, #b42318) 12%, var(--color-surface));
+    color: var(--color-danger, #b42318);
+    font-size: 0.6875rem;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
   .category-cover img {
     width: 100%;
     height: 100%;
@@ -5312,6 +5330,23 @@
     border-color: #e08a8a;
     background: #fde8e8;
     color: #b42318;
+  }
+  .od-chip-gift {
+    border-color: color-mix(in srgb, #db2777 40%, var(--color-line));
+    background: color-mix(in srgb, #db2777 10%, var(--color-surface));
+    color: #be185d;
+  }
+  .order-gift-badge {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 1.15rem;
+    height: 1.15rem;
+    color: #db2777;
+  }
+  .order-gift-badge svg {
+    display: block;
   }
   .od-chip-ship-issue {
     border-color: color-mix(in srgb, #0284c8 45%, var(--color-line));
@@ -10639,6 +10674,9 @@
       font-size: 0.75rem;
       line-height: 1.35;
     }
+    .discount-table .discount-expired-badge {
+      font-size: 0.625rem;
+    }
     .discount-table .discount-list-min {
       display: none;
     }
@@ -11534,6 +11572,12 @@
   @media (max-width: 48rem) {
     .feedback-admin-grid {
       grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  /* Phải đứng sau rule 48rem — nếu không mobile vẫn bị 3 cột. */
+  @media (max-width: 36rem) {
+    .feedback-admin-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
   @media (max-width: 64rem) {

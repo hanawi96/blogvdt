@@ -100,6 +100,7 @@ export type StaffFlags = {
   priority: boolean;
   compensation: boolean;
   lukewarm: boolean;
+  gift: boolean;
   shipOn: number | null;
   /** Hạn muộn nhất khách nhận hàng (00:00 VN); null = không theo dõi. */
   receiveBy: number | null;
@@ -114,6 +115,7 @@ export type StaffFlagForm = {
   priority: boolean;
   compensation: boolean;
   lukewarm: boolean;
+  gift: boolean;
   shipLater: boolean;
   shipOn: string;
   receiveBy: string;
@@ -168,7 +170,7 @@ function readLineName(raw: string | undefined, fallback: string): { ok: true; na
   return { ok: true, name };
 }
 
-// Không gõ đơn giá: dòng mới hoặc đổi mẫu/cân lấy giá đang bán, chỉ đổi số lượng thì giữ giá cũ.
+// Không gõ đơn giá: dòng mới/đổi mẫu lấy giá đang bán; cùng mẫu (đổi SL hoặc cân) giữ giá đã chốt.
 // Có gõ đơn giá thì dùng số đó, kể cả khi thấp hoặc cao hơn giá đang bán.
 export function priceStaffLines(
   inputs: StaffLineInput[],
@@ -228,12 +230,26 @@ export function priceStaffLines(
     // Đơn nội bộ cho phép cân tùy chỉnh qua "Thêm cân"; thang none thì không nhận cân.
     if (requiresWeight(product.weightScale) && !weight) return lineError(index, weightRequiredMessage(product.weightScale));
     if (!requiresWeight(product.weightScale) && weight) return lineError(index, 'Cân nặng không hợp lệ.');
-    const named = readLineName(input.name, product.name);
+    const named = readLineName(input.name, storedLine?.productId === productId ? storedLine.productName : product.name);
     if (!named.ok) return lineError(index, named.error);
-    const unitPrice = readUnitPrice(input.price, product.price);
+    // Cùng mẫu (đổi cân trên overlay): giữ giá đã chốt / giá tùy chỉnh — không kéo về giá catalog.
+    const priceFallback =
+      storedLine && storedLine.productId === productId ? storedLine.unitPrice : product.price;
+    const unitPrice = readUnitPrice(input.price, priceFallback);
     if (unitPrice === 'bad') return lineError(index, 'Đơn giá là số từ 0 đến 99.999.999.');
     const lineTotal = lineAmount(unitPrice, quantity);
     if (lineTotal === null) return lineError(index, 'Đơn giá không hợp lệ.');
+    const keptCost =
+      typeof unitCost === 'number'
+        ? unitCost
+        : !custom &&
+            storedLine &&
+            storedLine.productId === productId &&
+            typeof storedLine.unitCost === 'number' &&
+            Number.isInteger(storedLine.unitCost) &&
+            storedLine.unitCost >= 0
+          ? storedLine.unitCost
+          : undefined;
     lines.push({
       productId: product.id,
       productName: named.name,
@@ -242,7 +258,7 @@ export function priceStaffLines(
       optionLabel: orderOptionLabel(weight),
       note,
       lineTotal,
-      ...(typeof unitCost === 'number' ? { unitCost } : {}),
+      ...(typeof keptCost === 'number' ? { unitCost: keptCost } : {}),
     });
   }
   const subtotal = lines.reduce((sum, line) => sum + line.lineTotal, 0);
@@ -305,6 +321,7 @@ export function readStaffFlags(input: {
   priority: string;
   compensation: string;
   lukewarm?: string;
+  gift?: string;
   shipLater: string;
   shipOn: string;
   receiveBy?: string;
@@ -318,6 +335,7 @@ export function readStaffFlags(input: {
   if (!source) return { ok: false, error: 'Chọn nguồn khách.' };
   const priority = checked(input.priority);
   const lukewarm = checked(input.lukewarm ?? '');
+  const gift = checked(input.gift ?? '');
   const shipLater = checked(input.shipLater);
   if (priority && shipLater) return { ok: false, error: 'Đơn ưu tiên và gửi sau không chọn cùng lúc.' };
   if (priority && lukewarm) return { ok: false, error: 'Đơn ưu tiên và hời hợt không chọn cùng lúc.' };
@@ -349,6 +367,7 @@ export function readStaffFlags(input: {
       priority,
       compensation,
       lukewarm,
+      gift,
       shipOn,
       receiveBy,
       shippingFee,
@@ -378,6 +397,7 @@ export function staffFlagForm(order: {
   priority: number;
   compensation: number;
   lukewarm?: number | null;
+  gift?: number | null;
   shipOn: number | null;
   receiveBy?: number | null;
   shippingFee: number;
@@ -396,6 +416,7 @@ export function staffFlagForm(order: {
     priority: order.priority === 1,
     compensation: order.compensation === 1,
     lukewarm: order.lukewarm === 1,
+    gift: order.gift === 1,
     shipLater: order.shipOn !== null,
     shipOn: order.shipOn === null ? '' : formatShipDay(order.shipOn),
     receiveBy: order.receiveBy == null ? '' : formatShipDay(order.receiveBy),

@@ -64,7 +64,7 @@ const receiveByOn = Boolean(value.receiveBy);
   <fieldset class="mt-4">
     <legend class="od-label">Loại đơn hàng</legend>
     <div class="staff-flag-grid">
-      <div class="staff-flag-row staff-flag-row-2">
+      <div class="staff-flag-row staff-flag-row-3">
         <label class="staff-flag" title="Đơn ưu tiên hiện lên đầu danh sách.">
           <input type="checkbox" name="priority" data-priority checked={value.priority} disabled={(value.shipLater || value.lukewarm) && !value.priority} />
           <span class="staff-flag-copy"><strong>Ưu tiên</strong></span>
@@ -72,6 +72,10 @@ const receiveByOn = Boolean(value.receiveBy);
         <label class="staff-flag" title="Thiếu hàng gửi bù: không thu tiền; không tính doanh thu, số đơn, lãi hay số lượng bán.">
           <input type="checkbox" name="compensation" data-compensation checked={value.compensation} />
           <span class="staff-flag-copy"><strong>Gửi bù</strong></span>
+        </label>
+        <label class="staff-flag" title="Hàng mang đi tặng — hiện icon trên danh sách và đánh dấu khi export SPX.">
+          <input type="checkbox" name="gift" data-gift checked={value.gift} />
+          <span class="staff-flag-copy"><strong>Quà tặng</strong></span>
         </label>
       </div>
       <div class="staff-flag-row staff-flag-row-3">

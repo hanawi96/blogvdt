@@ -185,6 +185,7 @@ const depositLeft =
           {order.priority === 1 && <li><span class="od-chip od-chip-accent">Ưu tiên</span></li>}
           {order.compensation === 1 && <li><span class="od-chip">Gửi bù</span></li>}
           {order.lukewarm === 1 && <li><span class="od-chip od-chip-lukewarm">Hời hợt</span></li>}
+          {order.gift === 1 && <li><span class="od-chip od-chip-gift">Quà tặng</span></li>}
           {order.shipIssue === 1 && order.refused !== 1 && (
             <li><span class="od-chip od-chip-ship-issue">Sự cố giao</span></li>
           )}

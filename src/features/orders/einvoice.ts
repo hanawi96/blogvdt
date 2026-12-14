@@ -1,6 +1,7 @@
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, like, lt, ne, or, sql } from 'drizzle-orm';
 import { vnAddDays, vnTodayParts, vnYmd } from '../../lib/datetime';
 import type { AppDb } from '../../lib/db/client';
+import { d1JsonEachIn } from '../../lib/db/d1-params';
 import { orderItems, orders } from '../../lib/db/schema';
 import { normalizePhone, orderSearchTerm } from './order';
 
@@ -262,6 +263,7 @@ export async function loadOrdersForInvoiceExport(db: AppDb, ids: number[]): Prom
   const unique = [...new Set(ids)].filter((id) => Number.isInteger(id) && id > 0);
   if (unique.length === 0) return [];
 
+  const orderIds = unique;
   const rows = await db
     .select({
       id: orders.id,
@@ -276,7 +278,7 @@ export async function loadOrdersForInvoiceExport(db: AppDb, ids: number[]): Prom
       quantity: orders.quantity,
     })
     .from(orders)
-    .where(inArray(orders.id, unique));
+    .where(d1JsonEachIn(orders.id, orderIds));
 
   const byId = new Map(rows.map((row) => [row.id, row]));
   const ordered = unique.map((id) => byId.get(id)).filter((row): row is NonNullable<typeof row> => row != null);
@@ -295,7 +297,7 @@ export async function loadOrdersForInvoiceExport(db: AppDb, ids: number[]): Prom
       id: orderItems.id,
     })
     .from(orderItems)
-    .where(inArray(orderItems.orderId, ordered.map((row) => row.id)))
+    .where(d1JsonEachIn(orderItems.orderId, ordered.map((row) => row.id)))
     .orderBy(asc(orderItems.sortOrder), asc(orderItems.id));
 
   const linesByOrder = new Map<number, InvoiceExportLine[]>();
@@ -334,7 +336,7 @@ export async function filterReadyInvoiceIds(db: AppDb, ids: number[], now = Date
   const rows = await db
     .select({ id: orders.id })
     .from(orders)
-    .where(and(inArray(orders.id, unique), tabWhere('ready', now)));
+    .where(and(d1JsonEachIn(orders.id, unique), tabWhere('ready', now)));
   const allowed = new Set(rows.map((row) => row.id));
   return unique.filter((id) => allowed.has(id));
 }
@@ -346,7 +348,7 @@ export async function filterDoneInvoiceIds(db: AppDb, ids: number[]): Promise<nu
   const rows = await db
     .select({ id: orders.id })
     .from(orders)
-    .where(and(inArray(orders.id, unique), isNotNull(orders.invoiceExportedAt), eq(orders.refused, 0)));
+    .where(and(d1JsonEachIn(orders.id, unique), isNotNull(orders.invoiceExportedAt), eq(orders.refused, 0)));
   const allowed = new Set(rows.map((row) => row.id));
   return unique.filter((id) => allowed.has(id));
 }
@@ -358,6 +360,6 @@ export async function markOrdersInvoiceExported(db: AppDb, ids: number[], now = 
   await db
     .update(orders)
     .set({ invoiceExportedAt: now, updatedAt: now })
-    .where(and(inArray(orders.id, unique), isNull(orders.invoiceExportedAt)));
+    .where(and(d1JsonEachIn(orders.id, unique), isNull(orders.invoiceExportedAt)));
   return unique.length;
 }

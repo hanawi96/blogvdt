@@ -74,6 +74,7 @@
   const priorityEl = document.querySelector('[data-priority]');
   const compensationEl = document.querySelector('[data-compensation]');
   const lukewarmEl = document.querySelector('[data-lukewarm]');
+  const giftEl = document.querySelector('[data-gift]');
   const shipLaterEl = document.querySelector('[data-ship-later]');
   const shipDateBox = document.querySelector('[data-ship-date]');
   const shipOnEl = document.querySelector('[data-ship-on]');
@@ -282,6 +283,7 @@
       priority: priorityEl instanceof HTMLInputElement && priorityEl.checked,
       compensation: compensationEl instanceof HTMLInputElement && compensationEl.checked,
       lukewarm: lukewarmEl instanceof HTMLInputElement && lukewarmEl.checked,
+      gift: giftEl instanceof HTMLInputElement && giftEl.checked,
       shipLater: shipLaterEl instanceof HTMLInputElement && shipLaterEl.checked,
       shipOn: shipOnEl instanceof HTMLInputElement ? shipOnEl.value : '',
       receiveBy:
@@ -303,7 +305,7 @@
     if (String(payload.note || '').trim()) return true;
     if (String(payload.orderTotal || '').replace(/\D/g, '')) return true;
     if (String(payload.discountCode || '').trim() || String(payload.discountExtra || '').replace(/\D/g, '')) return true;
-    if (payload.priority || payload.compensation || payload.lukewarm || payload.shipLater || payload.freeShip) return true;
+    if (payload.priority || payload.compensation || payload.lukewarm || payload.gift || payload.shipLater || payload.freeShip) return true;
     if (String(payload.receiveBy || '').trim()) return true;
     return false;
   }
@@ -392,6 +394,7 @@
         priority: false,
         compensation: false,
         lukewarm: false,
+        gift: false,
         shipLater: false,
         shipOn: '',
         receiveBy: '',
@@ -462,6 +465,7 @@
         priority: Boolean(draft.priority),
         compensation: Boolean(draft.compensation),
         lukewarm: Boolean(draft.lukewarm),
+        gift: Boolean(draft.gift),
         shipLater: Boolean(draft.shipLater),
         shipOn: draft.shipOn || '',
         receiveBy: draft.receiveBy || '',
@@ -544,6 +548,9 @@
       if (!protect || !phoneInput.value.trim()) {
         phoneInput.value = payload.phone.trim();
       }
+    } else if (payload.clearPhone === true && !protect && phoneInput instanceof HTMLInputElement) {
+      // Đổi sang chat chưa có SĐT — không giữ số khách trước trong ô form.
+      phoneInput.value = '';
     }
     if (typeof payload.channel === 'string') applyChannelSource(payload.channel);
     if (!restored) scheduleDraftSave();
@@ -800,6 +807,7 @@
     if (priorityEl instanceof HTMLInputElement) priorityEl.checked = Boolean(flags.priority);
     if (compensationEl instanceof HTMLInputElement) compensationEl.checked = Boolean(flags.compensation);
     if (lukewarmEl instanceof HTMLInputElement) lukewarmEl.checked = Boolean(flags.lukewarm);
+    if (giftEl instanceof HTMLInputElement) giftEl.checked = Boolean(flags.gift);
     if (shipLaterEl instanceof HTMLInputElement) shipLaterEl.checked = Boolean(flags.shipLater);
     if (shipOnEl instanceof HTMLInputElement) shipOnEl.value = String(flags.shipOn || '');
     const receiveBy = String(flags.receiveBy || '');
@@ -816,6 +824,50 @@
     show(depositBox, pay === 'deposit');
     show(shipDateBox, Boolean(flags.shipLater));
     show(receiveByBox, Boolean(receiveBy));
+    // Luôn sync disabled/mutex — tránh «Ưu tiên» kẹt disabled sau đơn Hời hợt/Gửi sau.
+    syncOrderFlags();
+  }
+
+  function syncReceivePresets() {
+    if (!(receiveByEl instanceof HTMLInputElement) || !(receivePresetsEl instanceof HTMLElement)) return;
+    for (const button of receivePresetsEl.querySelectorAll('[data-receive-preset]')) {
+      if (!(button instanceof HTMLElement)) continue;
+      const days = Number(button.dataset.receivePreset);
+      const match = Number.isInteger(days) && receiveByEl.value === staffShipDayAfter(days);
+      button.setAttribute('aria-pressed', match ? 'true' : 'false');
+    }
+  }
+
+  /** Mutex Ưu tiên ↔ Hời hợt/Gửi sau + cập nhật disabled (gọi sau mọi lần set checked). */
+  function syncOrderFlags() {
+    const pay = document.querySelector('input[name="payState"]:checked');
+    const depositOn = pay instanceof HTMLInputElement && pay.value === 'deposit';
+    show(depositBox, depositOn);
+    const later = shipLaterEl instanceof HTMLInputElement && shipLaterEl.checked;
+    const lukewarmOn = lukewarmEl instanceof HTMLInputElement && lukewarmEl.checked;
+    const priorityOn = priorityEl instanceof HTMLInputElement && priorityEl.checked;
+    show(shipDateBox, later);
+    const receiveOn = receiveByOnEl instanceof HTMLInputElement && receiveByOnEl.checked;
+    show(receiveByBox, receiveOn);
+    if (!receiveOn && receiveByEl instanceof HTMLInputElement) receiveByEl.value = '';
+    if (priorityOn && lukewarmEl instanceof HTMLInputElement) lukewarmEl.checked = false;
+    if (priorityOn && shipLaterEl instanceof HTMLInputElement) shipLaterEl.checked = false;
+    if (lukewarmOn && priorityEl instanceof HTMLInputElement) priorityEl.checked = false;
+    if (later && priorityEl instanceof HTMLInputElement) priorityEl.checked = false;
+    if (priorityEl instanceof HTMLInputElement) {
+      priorityEl.disabled =
+        ((shipLaterEl instanceof HTMLInputElement && shipLaterEl.checked) ||
+          (lukewarmEl instanceof HTMLInputElement && lukewarmEl.checked)) &&
+        !priorityEl.checked;
+    }
+    if (shipLaterEl instanceof HTMLInputElement) {
+      shipLaterEl.disabled = priorityEl instanceof HTMLInputElement && priorityEl.checked && !shipLaterEl.checked;
+    }
+    if (lukewarmEl instanceof HTMLInputElement) {
+      lukewarmEl.disabled = priorityEl instanceof HTMLInputElement && priorityEl.checked && !lukewarmEl.checked;
+    }
+    syncReceivePresets();
+    paintPay();
   }
 
   function loadOrderIntoForm(order) {
@@ -3029,51 +3081,12 @@
   }
 
   function bindMeta() {
-    const syncReceivePresets = () => {
-      if (!(receiveByEl instanceof HTMLInputElement) || !(receivePresetsEl instanceof HTMLElement)) return;
-      for (const button of receivePresetsEl.querySelectorAll('[data-receive-preset]')) {
-        if (!(button instanceof HTMLElement)) continue;
-        const days = Number(button.dataset.receivePreset);
-        const match = Number.isInteger(days) && receiveByEl.value === staffShipDayAfter(days);
-        button.setAttribute('aria-pressed', match ? 'true' : 'false');
-      }
-    };
-    const syncFlags = () => {
-      const pay = document.querySelector('input[name="payState"]:checked');
-      const depositOn = pay instanceof HTMLInputElement && pay.value === 'deposit';
-      show(depositBox, depositOn);
-      const later = shipLaterEl instanceof HTMLInputElement && shipLaterEl.checked;
-      const lukewarmOn = lukewarmEl instanceof HTMLInputElement && lukewarmEl.checked;
-      const priorityOn = priorityEl instanceof HTMLInputElement && priorityEl.checked;
-      show(shipDateBox, later);
-      const receiveOn = receiveByOnEl instanceof HTMLInputElement && receiveByOnEl.checked;
-      show(receiveByBox, receiveOn);
-      if (!receiveOn && receiveByEl instanceof HTMLInputElement) receiveByEl.value = '';
-      if (priorityOn && lukewarmEl instanceof HTMLInputElement) lukewarmEl.checked = false;
-      if (priorityOn && shipLaterEl instanceof HTMLInputElement) shipLaterEl.checked = false;
-      if (lukewarmOn && priorityEl instanceof HTMLInputElement) priorityEl.checked = false;
-      if (later && priorityEl instanceof HTMLInputElement) priorityEl.checked = false;
-      if (priorityEl instanceof HTMLInputElement) {
-        priorityEl.disabled =
-          ((shipLaterEl instanceof HTMLInputElement && shipLaterEl.checked) ||
-            (lukewarmEl instanceof HTMLInputElement && lukewarmEl.checked)) &&
-          !priorityEl.checked;
-      }
-      if (shipLaterEl instanceof HTMLInputElement) {
-        shipLaterEl.disabled = priorityEl instanceof HTMLInputElement && priorityEl.checked && !shipLaterEl.checked;
-      }
-      if (lukewarmEl instanceof HTMLInputElement) {
-        lukewarmEl.disabled = priorityEl instanceof HTMLInputElement && priorityEl.checked && !lukewarmEl.checked;
-      }
-      syncReceivePresets();
-      paintPay();
-    };
-    payStatesEl?.addEventListener('change', syncFlags);
-    compensationEl?.addEventListener('change', syncFlags);
-    priorityEl?.addEventListener('change', syncFlags);
-    lukewarmEl?.addEventListener('change', syncFlags);
-    shipLaterEl?.addEventListener('change', syncFlags);
-    receiveByOnEl?.addEventListener('change', syncFlags);
+    payStatesEl?.addEventListener('change', syncOrderFlags);
+    compensationEl?.addEventListener('change', syncOrderFlags);
+    priorityEl?.addEventListener('change', syncOrderFlags);
+    lukewarmEl?.addEventListener('change', syncOrderFlags);
+    shipLaterEl?.addEventListener('change', syncOrderFlags);
+    receiveByOnEl?.addEventListener('change', syncOrderFlags);
     freeShipEl?.addEventListener('change', () => paintPay({ syncFreeShip: false }));
     shipFeeEl?.addEventListener('input', () => {
       if (shipFeeEl instanceof HTMLInputElement) shipFeeEl.value = groupDigits(shipFeeEl.value);
@@ -3228,6 +3241,7 @@
       priority: priorityEl instanceof HTMLInputElement && priorityEl.checked,
       compensation: compensationEl instanceof HTMLInputElement && compensationEl.checked,
       lukewarm: lukewarmEl instanceof HTMLInputElement && lukewarmEl.checked,
+      gift: giftEl instanceof HTMLInputElement && giftEl.checked,
       shipLater: shipLaterEl instanceof HTMLInputElement && shipLaterEl.checked,
       shipOn: shipOnEl instanceof HTMLInputElement ? shipOnEl.value : '',
       receiveBy:
@@ -3679,6 +3693,7 @@
             name: typeof data.name === 'string' ? data.name : '',
             phone: typeof data.phone === 'string' ? data.phone : '',
             channel: typeof data.channel === 'string' ? data.channel : '',
+            clearPhone: data.clearPhone === true,
           },
           restored,
         );

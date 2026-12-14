@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { AppDb } from '../../lib/db/client';
+import { d1Chunks } from '../../lib/db/d1-params';
 import { invoiceExportItems, invoiceExports } from '../../lib/db/schema';
 import { activityWrite, commitWrites, type ActivityActor } from '../activity/log';
 import {
@@ -79,6 +80,7 @@ export async function createInvoiceExport(
     },
   });
 
+  let exportId: number | null = null;
   try {
     const inserted = await db
       .insert(invoiceExports)
@@ -91,11 +93,14 @@ export async function createInvoiceExport(
         createdAt: now,
       })
       .returning({ id: invoiceExports.id });
-    const exportId = inserted[0]?.id;
+    exportId = inserted[0]?.id ?? null;
     if (!exportId) throw new Error('missing export id');
 
+    // D1 ≤100 bound params/câu: mỗi dòng items 2 cột → chia chunk rồi batch một lượt.
+    const itemRows = orders.map((order) => ({ exportId: exportId!, orderId: order.id }));
+    const itemInserts = d1Chunks(itemRows, 2).map((chunk) => db.insert(invoiceExportItems).values(chunk));
     await commitWrites(db, [
-      db.insert(invoiceExportItems).values(orders.map((order) => ({ exportId, orderId: order.id }))),
+      ...itemInserts,
       activityWrite(
         db,
         {
@@ -113,9 +118,16 @@ export async function createInvoiceExport(
 
     return { ok: true, id: exportId, filename, orderCount: mapped.orderCount };
   } catch (error) {
-    await bucket.delete(r2Key);
+    if (exportId != null) {
+      await db.delete(invoiceExports).where(eq(invoiceExports.id, exportId)).catch(() => undefined);
+    }
+    await bucket.delete(r2Key).catch(() => undefined);
     console.error(
-      JSON.stringify({ event: 'invoice_export_insert_failed', name: error instanceof Error ? error.name : 'unknown' }),
+      JSON.stringify({
+        event: 'invoice_export_insert_failed',
+        name: error instanceof Error ? error.name : 'unknown',
+        message: error instanceof Error ? error.message.slice(0, 160) : undefined,
+      }),
     );
     return { ok: false, error: 'Không lưu được file xuất HĐĐT.' };
   }

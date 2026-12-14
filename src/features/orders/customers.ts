@@ -319,6 +319,8 @@ export type CustomerLookupLine = {
   weight: string;
   quantity: number;
   note: string;
+  /** Đơn giá đã chốt trên đơn — extension gửi lại khi sửa nhanh cân/SL. */
+  unitPrice: number;
   weightScale: WeightScale;
   chips: string[];
   extras: string[];
@@ -374,6 +376,7 @@ function linePayload(
   note: string | null | undefined,
   weightScaleRaw: unknown,
   unitCost?: number | null,
+  unitPrice = 0,
 ): CustomerLookupLine {
   const weightScale = readWeightScale(weightScaleRaw);
   const cost =
@@ -384,6 +387,7 @@ function linePayload(
     weight: String(optionLabel || '').trim(),
     quantity: Math.max(1, Number(quantity) || 1),
     note: String(note || '').trim(),
+    unitPrice: Math.max(0, Number(unitPrice) || 0),
     weightScale,
     chips: [...weightChips(weightScale)],
     extras: [...weightExtras(weightScale)],
@@ -400,6 +404,7 @@ async function lookupRecentLines(
     productName: string;
     quantity: number;
     optionLabel: string | null;
+    unitPrice?: number;
   },
 ): Promise<CustomerLookupLine[]> {
   const itemRows = await db
@@ -409,6 +414,7 @@ async function lookupRecentLines(
       quantity: orderItems.quantity,
       optionLabel: orderItems.optionLabel,
       note: orderItems.note,
+      unitPrice: orderItems.unitPrice,
       unitCost: orderItems.unitCost,
       weightScale: productCategories.weightScale,
     })
@@ -427,6 +433,7 @@ async function lookupRecentLines(
         row.note,
         row.weightScale,
         row.unitCost,
+        row.unitPrice,
       ),
     );
   }
@@ -441,7 +448,16 @@ async function lookupRecentLines(
     weightScaleRaw = scaleRows[0]?.weightScale;
   }
   return [
-    linePayload(order.productId, order.productName, order.optionLabel, order.quantity, null, weightScaleRaw),
+    linePayload(
+      order.productId,
+      order.productName,
+      order.optionLabel,
+      order.quantity,
+      null,
+      weightScaleRaw,
+      null,
+      order.unitPrice ?? 0,
+    ),
   ];
 }
 
@@ -474,6 +490,7 @@ export async function lookupCustomerByPhone(db: AppDb, rawPhone: string): Promis
       productId: orders.productId,
       productName: orders.productName,
       optionLabel: orders.optionLabel,
+      unitPrice: orders.unitPrice,
       discountCode: orders.discountCode,
       shippingFee: orders.shippingFee,
       priority: orders.priority,

@@ -937,21 +937,45 @@ function readChatName() {
   return null;
 }
 
+/**
+ * Tag SĐT của hội thoại đang mở (cột khách / tin nhắn) — không quét list bên trái.
+ * `document.querySelector(.cross-channel-phone)` từng lấy nhầm số trên dòng list
+ * (chat A có SĐT vẫn hiện trong list khi đang mở chat B chưa có số).
+ */
 function readPancakePhone() {
   if (!isPancake()) return null;
-  const copy =
-    document.querySelector('.cross-channel-phone__number copy') ||
-    document.querySelector('.cross-channel-phone.phone-tag copy') ||
-    document.querySelector('.cross-channel-phone copy');
-  if (copy?.textContent) {
-    const phone = normalizePhone(copy.textContent);
-    if (phone) return phone;
-  }
-  const nodes = document.querySelectorAll(
-    '.cross-channel-phone__number, .cross-channel-phone.phone-tag, .cross-channel-phone.phone-tag-trusted',
-  );
-  for (const node of nodes) {
-    const phone = extractPhonesFromText(node.textContent || '')[0];
+  const scopes = [
+    document.querySelector('#pageCustomer'),
+    document.querySelector('.customer-info-wrapper'),
+    document.querySelector('#messageCol .customer-info'),
+    document.querySelector('#messageCol'),
+  ].filter((node) => node instanceof HTMLElement);
+
+  const phoneFromRoot = (root) => {
+    if (!(root instanceof HTMLElement)) return null;
+    // List hội thoại cũng nằm trong page — bỏ qua mọi tag trong cột list.
+    if (root.id === 'conversationCol' || root.closest('#conversationCol')) return null;
+    const copy =
+      root.querySelector('.cross-channel-phone__number copy') ||
+      root.querySelector('.cross-channel-phone.phone-tag copy') ||
+      root.querySelector('.cross-channel-phone copy');
+    if (copy?.textContent) {
+      const phone = normalizePhone(copy.textContent);
+      if (phone) return phone;
+    }
+    for (const node of root.querySelectorAll(
+      '.cross-channel-phone__number, .cross-channel-phone.phone-tag, .cross-channel-phone.phone-tag-trusted',
+    )) {
+      if (!(node instanceof HTMLElement)) continue;
+      if (node.closest('#conversationCol, .conversation-list-item')) continue;
+      const phone = extractPhonesFromText(node.textContent || '')[0];
+      if (phone) return phone;
+    }
+    return null;
+  };
+
+  for (const root of scopes) {
+    const phone = phoneFromRoot(root);
     if (phone) return phone;
   }
   return null;
@@ -1137,13 +1161,14 @@ function rememberChatPhone(channel, chatId, phone) {
   chatPhoneCache.set(chatCacheKey(channel, chatId), phone);
 }
 
-function postCustomerFill({ phone, name, channel, chatId }) {
+function postCustomerFill({ phone, name, channel, chatId, clearPhone = false }) {
   postToPos({
     type: 'vdt-fill-customer',
     phone: phone || undefined,
     name: name || undefined,
     channel: channel || undefined,
     chatId: chatId || undefined,
+    clearPhone: clearPhone === true || undefined,
   });
 }
 
@@ -2614,11 +2639,6 @@ function renderCustomer(root, customer) {
     <div class="vdt-customer-card${canMutate ? ' is-editable' : ''}${priorityOn && canMutate ? ' is-priority' : ''}${lineSaving ? ' is-saving' : ''}${customerDeleteConfirm ? ' is-confirm-delete' : ''}">
       <div class="vdt-customer-row">
         <span class="vdt-pill vdt-pill-status">${escapeHtml(status)}</span>
-        ${
-          customerName
-            ? `<span class="vdt-pill vdt-pill-name" title="${escapeAttr(customerName)}">${escapeHtml(customerName)}</span>`
-            : ''
-        }
         <button type="button" class="vdt-pill vdt-pill-phone" data-vdt-copy-phone="${escapeAttr(customer.phone)}" title="Sao chép SĐT" aria-label="Sao chép ${escapeAttr(customer.phone)}">${escapeHtml(customer.phone)}</button>
         <span class="vdt-date">${escapeHtml(dayLabel(recent.createdAt))}</span>
         <div class="vdt-customer-actions">
@@ -2660,6 +2680,11 @@ function renderCustomer(root, customer) {
           : ''
       }
       <div class="vdt-customer-meta">
+        ${
+          customerName
+            ? `<span class="vdt-pill vdt-pill-name" title="${escapeAttr(customerName)}">${escapeHtml(customerName)}</span>`
+            : ''
+        }
         ${place ? `<span class="vdt-pill vdt-pill-place">${escapeHtml(place)}</span>` : ''}
         <strong class="vdt-price" data-vdt-order-total>${escapeHtml(money(recent.totalPrice))}</strong>
         ${customerSaving && !customerDeleteConfirm ? '<span class="vdt-saving">Đang lưu…</span>' : ''}
@@ -2728,6 +2753,7 @@ function linesPayloadFromCustomer() {
   return lines.map((line, index) => {
     const custom = Boolean(line.custom) || (line.unitCost != null && line.unitCost !== '');
     const unitCost = Math.max(0, Number(line.unitCost));
+    const unitPrice = Math.max(0, Number(line.unitPrice));
     return {
       slot: String(index),
       productId: line.productId == null ? '' : String(line.productId),
@@ -2735,6 +2761,8 @@ function linesPayloadFromCustomer() {
       quantity: String(clampLineQty(line.quantity)),
       name: String(line.productName || ''),
       note: String(line.note || ''),
+      // Gửi đơn giá đã chốt — tránh server kéo về giá catalog khi chỉ đổi cân.
+      ...(Number.isFinite(unitPrice) && unitPrice > 0 ? { price: String(Math.trunc(unitPrice)) } : {}),
       ...(custom && Number.isInteger(unitCost)
         ? { custom: true, unitCost: String(unitCost) }
         : {}),
@@ -3292,7 +3320,14 @@ function syncFromPage() {
   const phoneForHeader = trustedPhone || cachedPhone;
 
   if (name && (name !== lastName || openedNewChat)) {
-    postCustomerFill({ name, phone: phoneForHeader || undefined, channel, chatId: convId });
+    postCustomerFill({
+      name,
+      phone: phoneForHeader || undefined,
+      // Đổi chat mà chưa có SĐT tin cậy → panel xóa SĐT cũ (tránh giữ số khách trước).
+      clearPhone: Boolean(openedNewChat && !phoneForHeader),
+      channel,
+      chatId: convId,
+    });
     lastName = name;
   }
 

@@ -106,6 +106,8 @@ const notice = Astro.url.searchParams.get('notice') ?? '';
 const errorText = Astro.url.searchParams.get('error') ?? '';
 const noticeText = notice === 'saved' ? 'Đã lưu mã giảm giá.' : notice === 'deleted' ? 'Đã xóa mã giảm giá.' : '';
 
+const now = Date.now();
+
 function valueText(row: DiscountCode): string {
   return row.kind === 'percent' ? `${row.value}%` : formatVnd(row.value);
 }
@@ -115,6 +117,11 @@ function windowText(row: DiscountCode): string {
   const start = row.startsAt === null ? '…' : formatDateTime(row.startsAt);
   const end = row.endsAt === null ? '…' : formatDateTime(row.endsAt);
   return `${start} – ${end}`;
+}
+
+/** Cùng ngưỡng với quote: hết hạn khi now >= endsAt. */
+function isDiscountExpired(row: DiscountCode): boolean {
+  return row.endsAt !== null && now >= row.endsAt;
 }
 ---
 
@@ -244,7 +251,10 @@ function windowText(row: DiscountCode): string {
                   <td class="discount-list-value" data-label="Mức">{valueText(row)}</td>
                   <td class="discount-list-min" data-label="Đơn tối thiểu">{row.minSubtotal > 0 ? formatVnd(row.minSubtotal) : '—'}</td>
                   <td class="discount-list-used" data-label="Đã dùng">{row.usedCount} / {row.usageLimit ?? '∞'}</td>
-                  <td class="discount-list-window" data-label="Thời hạn">{windowText(row)}</td>
+                  <td class="discount-list-window" data-label="Thời hạn">
+                    <span class="discount-list-window-text">{windowText(row)}</span>
+                    {isDiscountExpired(row) && <span class="discount-expired-badge">Hết hạn</span>}
+                  </td>
                   <td class="discount-list-status" data-label="Trạng thái">
                     <span class="post-status" data-status={row.active ? 'active' : 'inactive'}>{row.active ? 'Đang bật' : 'Đang tắt'}</span>
                   </td>

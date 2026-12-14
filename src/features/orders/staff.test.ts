@@ -26,13 +26,40 @@ describe('đơn nhân viên nhập', () => {
     expect(priceStaffLines([line('', '1', '')], catalog, []).ok).toBe(true);
   });
 
-  it('chỉ đổi số lượng thì giữ đơn giá cũ, đổi cân hoặc mẫu thì lấy giá mới', () => {
+  it('cùng mẫu giữ đơn giá cũ khi đổi SL hoặc cân; đổi mẫu thì lấy giá mới', () => {
     const kept = priceStaffLines([line('0', '7', '5kg', '3')], catalog, stored);
     expect(kept.ok && kept.lines[0]).toMatchObject({ unitPrice: 100000, lineTotal: 300000 });
     const weight = priceStaffLines([line('0', '7', '6kg')], catalog, stored);
-    expect(weight.ok && weight.lines[0]?.unitPrice).toBe(120000);
+    expect(weight.ok && weight.lines[0]).toMatchObject({ unitPrice: 100000, optionLabel: '6kg', lineTotal: 100000 });
     const product = priceStaffLines([line('0', '1', '')], catalog, stored);
     expect(product.ok && product.lines[0]).toMatchObject({ productId: 1, unitPrice: 150000, optionLabel: null });
+  });
+
+  it('đổi cân trên dòng tùy chỉnh giữ giá đã tăng và vốn', () => {
+    const priced = priceStaffLines(
+      [{ slot: '0', productId: '7', weight: '8kg', quantity: '1', name: 'Vòng mix hổ phách' }],
+      catalog,
+      [
+        {
+          productId: 7,
+          productName: 'Vòng mix hổ phách',
+          unitPrice: 269000,
+          quantity: 1,
+          optionLabel: '4kg',
+          note: null,
+          lineTotal: 269000,
+          unitCost: 90000,
+        },
+      ],
+    );
+    expect(priced.ok && priced.lines[0]).toMatchObject({
+      productId: 7,
+      productName: 'Vòng mix hổ phách',
+      unitPrice: 269000,
+      optionLabel: '8kg',
+      unitCost: 90000,
+      lineTotal: 269000,
+    });
   });
 
   it('mỗi dòng cũ giữ đúng giá của mình, dòng thêm cùng mẫu lấy giá đang bán', () => {
@@ -90,7 +117,19 @@ describe('đơn nhân viên nhập', () => {
       shippingFee: '0',
       freeShip: 'on',
     });
-    expect(lukewarm.ok && lukewarm.flags).toMatchObject({ lukewarm: true, priority: false, source: 'facebook' });
+    expect(lukewarm.ok && lukewarm.flags).toMatchObject({ lukewarm: true, gift: false, priority: false, source: 'facebook' });
+    const gift = readStaffFlags({
+      payState: 'cod',
+      source: 'zalo',
+      priority: '',
+      compensation: '',
+      gift: 'on',
+      shipLater: '',
+      shipOn: '',
+      shippingFee: '',
+      freeShip: '',
+    });
+    expect(gift.ok && gift.flags).toMatchObject({ gift: true, lukewarm: false, source: 'zalo' });
     const withReceive = readStaffFlags({
       payState: 'cod',
       source: 'zalo',
