@@ -1,4 +1,4 @@
-import { and, count, gte, lt, sql, type SQL } from 'drizzle-orm';
+import { count, gte, lt, sql, type SQL } from 'drizzle-orm';
 import type { AppDb } from '../../lib/db/client';
 import { calendarRange, vnTodayRange } from '../../lib/datetime';
 import { orders } from '../../lib/db/schema';
@@ -75,11 +75,28 @@ function statsInWindow(window: OrderStatsWindow): SQL {
   return orderCountedInStats(...parts);
 }
 
+/** Cache ngắn trong isolate Worker — extension poll mỗi phút không cần quét D1 mỗi lần. */
+const PERIOD_STATS_CACHE_TTL_MS = 20_000;
+const periodStatsCache = new Map<string, { at: number; value: PosTodayStats }>();
+
+export function invalidateOrderPeriodStatsCache(): void {
+  periodStatsCache.clear();
+}
+
+function periodStatsCacheKey(window: OrderStatsWindow): string {
+  return `${window.start ?? ''}:${window.end ?? ''}`;
+}
+
 /**
  * Thống kê đơn trong cửa sổ thời gian: số đơn + doanh thu + lãi + nguồn khách.
  * Chỉ theo `created_at`; loại hủy và gửi bù. Không phụ thuộc status/source/payment của list.
  */
 export async function loadOrderPeriodStats(db: AppDb, window: OrderStatsWindow): Promise<PosTodayStats> {
+  const key = periodStatsCacheKey(window);
+  const now = Date.now();
+  const hit = periodStatsCache.get(key);
+  if (hit && now - hit.at < PERIOD_STATS_CACHE_TTL_MS) return hit.value;
+
   const where = statsInWindow(window);
 
   const [totals, sourceRows] = await Promise.all([
@@ -108,9 +125,9 @@ export async function loadOrderPeriodStats(db: AppDb, window: OrderStatsWindow):
   const sources: TodaySourceStat[] = sourceRows
     .filter((item) => Number(item.orders) > 0)
     .map((item) => {
-      const key = item.source ?? 'other';
+      const keySource = item.source ?? 'other';
       return {
-        key,
+        key: keySource,
         label: sourceLabel(item.source) || 'Khác',
         orders: Number(item.orders),
         revenue: Number(item.revenue ?? 0),
@@ -118,7 +135,7 @@ export async function loadOrderPeriodStats(db: AppDb, window: OrderStatsWindow):
     });
 
   const orderTotal = Number(row?.orders ?? 0);
-  return {
+  const value: PosTodayStats = {
     orders: orderTotal,
     revenue: Number(row?.revenue ?? 0),
     revenueOrders: orderTotal,
@@ -126,6 +143,13 @@ export async function loadOrderPeriodStats(db: AppDb, window: OrderStatsWindow):
     costedOrders: Number(row?.costedOrders ?? 0),
     sources,
   };
+  periodStatsCache.set(key, { at: now, value });
+  if (periodStatsCache.size > 24) {
+    for (const [cacheKey, entry] of periodStatsCache) {
+      if (now - entry.at >= PERIOD_STATS_CACHE_TTL_MS) periodStatsCache.delete(cacheKey);
+    }
+  }
+  return value;
 }
 
 /** Trung bình làm tròn VND; mẫu số 0 → 0. */

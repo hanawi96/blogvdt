@@ -103,6 +103,8 @@ const canToggleSort = status !== 'shipped';
   >
     <input type="hidden" name="csrf" value={csrfToken} />
     <input type="hidden" name="bulk" value="" data-bulk-action />
+    <input type="hidden" name="queue" value="" data-bulk-queue />
+    <input type="hidden" name="shipOn" value="" data-bulk-ship-on />
     <input type="hidden" name="q" value={query} />
     <input type="hidden" name="status" value={statusParam} />
     <input type="hidden" name="source" value={source} />
@@ -116,7 +118,7 @@ const canToggleSort = status !== 'shipped';
       <span class="order-bulk-check" aria-hidden="true">✓</span>
       <span data-bulk-count-text>0 đơn</span>
     </span>
-    <button class="order-bulk-btn" type="button" data-bulk-demo="status">
+    <button class="order-bulk-btn" type="button" data-bulk-queue-open>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L18 10l-4-4L4 16v4z" /></svg>
       Trạng thái
     </button>

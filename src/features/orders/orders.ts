@@ -11,6 +11,12 @@ import { encodeCostLines, listOrderCosts, snapshotOrderCosts } from '../costs/or
 import { loadCustomerShippingFee, resolveCustomerShippingFee, shipGroupOf } from '../shipping/customer-fee';
 import { clearChatPhonePendingByPhone, refreshChatPhonePendingByPhone } from './chat-phone';
 import { upsertCustomer } from './customers';
+import { invalidateOrderPeriodStatsCache } from './pos-today-stats';
+import {
+  productIdsForOrders,
+  recomputeSoldOrders,
+  syncSoldOrdersForOrderIds,
+} from '../products/sold';
 import {
   formatOrderCode,
   isRecentDuplicate,
@@ -60,10 +66,25 @@ import {
 } from './status';
 
 const PAGE_SIZE = 20;
+
+/** Đồng bộ sold_orders + xóa cache stats kỳ sau khi đơn đổi SL bán / doanh thu. */
+async function afterOrderSoldMutation(db: AppDb, orderIds: number[], knownProductIds?: number[]): Promise<void> {
+  invalidateOrderPeriodStatsCache();
+  if (knownProductIds && knownProductIds.length > 0) {
+    await recomputeSoldOrders(db, knownProductIds);
+    return;
+  }
+  await syncSoldOrdersForOrderIds(db, orderIds);
+}
+
 /** Cho phép chọn qua nhiều trang (mỗi trang 20). */
 export const ORDER_BULK_MAX = 100;
-export const ORDER_BULK_ACTIONS = ['delete', 'export'] as const;
+export const ORDER_BULK_ACTIONS = ['delete', 'export', 'queue'] as const;
 export type OrderBulkAction = (typeof ORDER_BULK_ACTIONS)[number];
+
+export type OrderBulkPayload =
+  | { action: 'delete' | 'export'; ids: number[] }
+  | { action: 'queue'; ids: number[]; queue: OrderQueueMode; shipOnYmd?: string };
 
 type OrderListLine = {
   productName: string;
@@ -197,6 +218,7 @@ export function orderAdminQuery(input: {
   page?: number;
   notice?: string;
   n?: number;
+  skip?: number;
 }): string {
   const params = new URLSearchParams();
   const query = (input.query ?? '').replace(/[%_]/g, '').trim().slice(0, 80);
@@ -214,6 +236,7 @@ export function orderAdminQuery(input: {
   const page = input.page && Number.isInteger(input.page) && input.page > 1 ? input.page : 0;
   const notice = (input.notice ?? '').trim();
   const count = input.n && Number.isInteger(input.n) && input.n > 0 ? input.n : 0;
+  const skip = input.skip && Number.isInteger(input.skip) && input.skip > 0 ? input.skip : 0;
   if (query) params.set('q', query);
   if (status === '') params.set('status', 'all');
   else if (status && status !== 'unshipped') params.set('status', status);
@@ -227,6 +250,7 @@ export function orderAdminQuery(input: {
   if (page) params.set('page', String(page));
   if (notice) params.set('notice', notice);
   if (count) params.set('n', String(count));
+  if (skip) params.set('skip', String(skip));
   const text = params.toString();
   return text ? `${routes.adminOrders}?${text}` : routes.adminOrders;
 }
@@ -248,11 +272,40 @@ export function orderPanelQuery(input: {
   return href.replace(routes.adminOrders, routes.adminOrdersPanel);
 }
 
-export function readOrderBulk(form: FormData): { action: OrderBulkAction; ids: number[] } | null {
+export function readOrderBulk(form: FormData): OrderBulkPayload | null {
   const action = ORDER_BULK_ACTIONS.find((item) => item === form.get('bulk'));
   const ids = [...new Set(form.getAll('ids').map(Number))].filter((id) => Number.isInteger(id) && id > 0);
   if (!action || ids.length === 0 || ids.length > ORDER_BULK_MAX) return null;
+  if (action === 'queue') {
+    const raw = form.get('queue');
+    const queue = typeof raw === 'string' ? raw : '';
+    if (!isOrderQueueMode(queue)) return null;
+    if (queue === 'later') {
+      const shipOn = form.get('shipOn');
+      const shipOnYmd = typeof shipOn === 'string' ? shipOn.trim() : '';
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(shipOnYmd)) return null;
+      return { action: 'queue', ids, queue, shipOnYmd };
+    }
+    return { action: 'queue', ids, queue };
+  }
   return { action, ids };
+}
+
+/** Đổi trạng thái giao hàng loạt — mỗi đơn đi `updateOrderQueueMode`; đơn không đổi được thì bỏ qua. */
+export async function setOrdersQueueMode(
+  db: AppDb,
+  ids: number[],
+  mode: OrderQueueMode,
+  opts?: { shipOnYmd?: string; now?: number },
+): Promise<{ ok: number; skipped: number }> {
+  let ok = 0;
+  let skipped = 0;
+  for (const id of ids) {
+    const result = await updateOrderQueueMode(db, id, mode, opts);
+    if (result.ok) ok += 1;
+    else skipped += 1;
+  }
+  return { ok, skipped };
 }
 
 export function readOrderListContext(form: FormData): {
@@ -912,6 +965,11 @@ export async function updateOrderStatus(
   if (current.status === 'cancelled' || status === 'cancelled') {
     await refreshChatPhonePendingByPhone(db, current.phone);
   }
+  if (current.status === 'cancelled' || status === 'cancelled') {
+    await afterOrderSoldMutation(db, [id]);
+  } else {
+    invalidateOrderPeriodStatsCache();
+  }
   return { ok: true, updatedAt: now };
 }
 
@@ -936,6 +994,7 @@ export async function deleteOrder(
     .limit(1);
   const current = rows[0];
   if (!current) return { ok: false, error: 'Không tìm thấy đơn hàng.' };
+  const soldProductIds = await productIdsForOrders(db, [id]);
   await commitWrites(db, [
     ...(current.discountCode && current.discountAmount > 0 && current.discountRestored === 0
       ? [restoreDiscountQuery(db, current.discountCode, now)]
@@ -961,6 +1020,7 @@ export async function deleteOrder(
       : []),
   ]);
   await removeOrderFts(db, id);
+  await afterOrderSoldMutation(db, [], soldProductIds);
   await refreshChatPhonePendingByPhone(db, current.phone);
   return { ok: true };
 }
@@ -1086,6 +1146,8 @@ export async function updateOrderFulfillStatus(
     patch.shipIssue = 0;
   }
   await db.update(orders).set(patch).where(eq(orders.id, id));
+  // Bỏ cờ «không nhận» → đơn vào lại SL bán / DT.
+  if (current.refused === 1) await afterOrderSoldMutation(db, [id]);
   return { ok: true };
 }
 
@@ -1122,6 +1184,7 @@ export async function updateOrderRefused(
       updatedAt: now,
     })
     .where(eq(orders.id, id));
+  if (current.refused !== 1) await afterOrderSoldMutation(db, [id]);
   return { ok: true, invoiceWarning: current.invoiceExportedAt != null };
 }
 
@@ -1467,6 +1530,8 @@ export async function placeOrder(
           }
         }
         await clearChatPhonePendingByPhone(db, draft.phone);
+        if (placedId) await afterOrderSoldMutation(db, [placedId]);
+        else invalidateOrderPeriodStatsCache();
         return { ok: true, code };
       } catch (error) {
         if (!isUniqueViolation(error)) throw error;
@@ -1601,6 +1666,7 @@ export async function placeCartOrder(
           throw error;
         }
         await clearChatPhonePendingByPhone(db, draft.phone);
+        await afterOrderSoldMutation(db, [orderId]);
         return { ok: true, code };
       } catch (error) {
         if (!isUniqueViolation(error)) throw error;
@@ -1876,6 +1942,7 @@ export async function createStaffOrder(
         throw error;
       }
       await clearChatPhonePendingByPhone(db, draft.phone);
+      await afterOrderSoldMutation(db, [orderId]);
       return { ok: true, id: orderId };
     } catch (error) {
       if (!isUniqueViolation(error)) {
@@ -1900,6 +1967,7 @@ export async function updateStaffOrder(
   if (!current) return { ok: false, error: 'Không tìm thấy đơn hàng.' };
   if (!canEditOrderProducts(current.status)) return { ok: false, error: 'Đơn đã kết thúc, không sửa được.' };
   if (draft.lines.length < 1) return { ok: false, error: 'Thêm ít nhất một sản phẩm.' };
+  const soldBefore = await productIdsForOrders(db, [id]);
   const columns = staffOrderColumns(draft.lines);
   const flags = draft.flags;
   const rawCode = flags.compensation ? '' : (draft.discountCode ?? '');
@@ -1996,6 +2064,8 @@ export async function updateStaffOrder(
   } else if (current.status !== 'cancelled') {
     await clearChatPhonePendingByPhone(db, draft.phone);
   }
+  const soldAfter = await productIdsForOrders(db, [id]);
+  await afterOrderSoldMutation(db, [id], [...soldBefore, ...soldAfter]);
   return { ok: true };
 }
 
@@ -2012,6 +2082,7 @@ export async function updateStaffOrderLines(
   if (!current) return { ok: false, error: 'Không tìm thấy đơn hàng.' };
   if (!canEditOrderProducts(current.status)) return { ok: false, error: 'Đơn đã kết thúc, không sửa sản phẩm.' };
   if (lines.length < 1) return { ok: false, error: 'Thêm ít nhất một sản phẩm.' };
+  const soldBefore = await productIdsForOrders(db, [id]);
   const columns = staffOrderColumns(lines);
   const compensation = current.compensation === 1;
   const discount = await resolveStaffDiscount(db, current, columns.subtotal, compensation ? '' : rawDiscountCode, now);
@@ -2084,6 +2155,8 @@ export async function updateStaffOrderLines(
     throw error;
   }
   await syncOrderFts(db, id);
+  const soldAfter = await productIdsForOrders(db, [id]);
+  await afterOrderSoldMutation(db, [id], [...soldBefore, ...soldAfter]);
   return { ok: true };
 }
 
@@ -2146,6 +2219,9 @@ export async function updateStaffOrderMeta(
       .where(eq(orders.id, id)),
     ...(restore && current.discountCode ? [restoreDiscountQuery(db, current.discountCode, now)] : []),
   ]);
+  const compensationChanged = (flags.compensation ? 1 : 0) !== current.compensation;
+  if (compensationChanged) await afterOrderSoldMutation(db, [id]);
+  else invalidateOrderPeriodStatsCache();
   return { ok: true };
 }
 

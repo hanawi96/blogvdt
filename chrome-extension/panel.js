@@ -974,11 +974,31 @@
     editingOrderCode = '';
     paintEditMode();
     loadOrderIntoForm(order);
-    // Tổng thu để trống + bỏ khóa — nếu còn lock, paintPay coi thu=0 rồi đẩy cả tạm tính sang «Giảm thêm».
+    // Khớp /admin/orders/new?from=: COD; bỏ ưu tiên / gửi bù / hời hợt / quà / gửi sau; phí ship mặc định; giữ nguồn.
+    const keptSource =
+      order.flags && typeof order.flags.source === 'string' && order.flags.source.trim()
+        ? order.flags.source.trim()
+        : sourceForChannel(hostChannel) || '';
+    setMetaFlags({
+      payState: 'cod',
+      source: keptSource,
+      priority: false,
+      compensation: false,
+      lukewarm: false,
+      gift: false,
+      shipLater: false,
+      shipOn: '',
+      receiveBy: '',
+      freeShip: false,
+      shippingFee: defaultShipFee || '',
+      depositAmount: '',
+    });
+    // Tổng thu / mã giảm để trống — khớp form nhân bản admin.
     if (orderTotal instanceof HTMLInputElement) {
       orderTotal.value = '';
       delete orderTotal.dataset.lock;
     }
+    if (discountCode instanceof HTMLSelectElement) discountCode.value = '';
     if (discountExtra instanceof HTMLInputElement) discountExtra.value = '';
     paintPay();
     setFormError('');

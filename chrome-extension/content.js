@@ -95,7 +95,8 @@ let todayStatsState = { orders: 0, revenue: 0, profit: 0, ready: false };
 let todayStatsFetchInflight = null;
 let todayStatsRefreshTimer = 0;
 let todayStatsPollTimer = 0;
-const TODAY_STATS_POLL_MS = 60_000;
+/** Khớp cache server ~20s; 2 phút đủ cho header, giảm rows read D1. */
+const TODAY_STATS_POLL_MS = 120_000;
 
 function isExtensionAlive() {
   if (extensionDead) return false;

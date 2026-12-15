@@ -64,6 +64,7 @@ const dateFilterLabel = formatOrderDateFilterLabel(from, to);
 let loadError = range.invalid ? 'Khoảng ngày không hợp lệ.' : '';
 const notice = Astro.url.searchParams.get('notice');
 const bulkCount = Math.max(0, Number(Astro.url.searchParams.get('n')) || 0);
+const bulkSkip = Math.max(0, Number(Astro.url.searchParams.get('skip')) || 0);
 const canBulkDelete = session.role === 'admin';
 
 if (Astro.request.method === 'POST') {
@@ -355,6 +356,12 @@ const duplicatePhoneFilterHref = orderAdminQuery({ status: 'unshipped', dup: tru
   {notice === 'bulk-deleted' && (
     <p class="mb-4 text-primary-strong" role="status" data-admin-flash>
       {bulkCount > 0 ? `Đã xóa ${bulkCount} đơn hàng.` : 'Không có đơn nào được xóa.'}
+    </p>
+  )}
+  {notice === 'bulk-queue' && (
+    <p class="mb-4 text-primary-strong" role="status" data-admin-flash>
+      {bulkCount > 0 ? `Đã đổi trạng thái ${bulkCount} đơn.` : 'Không đổi được đơn nào.'}
+      {bulkSkip > 0 ? ` Bỏ qua ${bulkSkip} đơn.` : ''}
     </p>
   )}
   {notice === 'priority-on' && <p class="mb-4 text-primary-strong" role="status" data-admin-flash>Đã gắn ưu tiên.</p>}
@@ -1512,10 +1519,11 @@ const duplicatePhoneFilterHref = orderAdminQuery({ status: 'unshipped', dup: tru
     const root = board;
     const selectedIds = new Set<string>();
     const demoLabels: Record<string, string> = {
-      status: 'Đổi trạng thái hàng loạt sắp có.',
       priority: 'Gắn ưu tiên hàng loạt sắp có.',
       unpriority: 'Bỏ ưu tiên hàng loạt sắp có.',
     };
+    let bulkQueuePending = false;
+    let bulkShipLaterPending = false;
 
     function askSpxLongNameConfirm(overLimit: { orderId: number; code: string; length: number }[]): Promise<'allow' | 'skip' | null> {
       const dialog = document.querySelector('[data-order-spx-name-limit-dialog]');
@@ -1738,7 +1746,11 @@ const duplicatePhoneFilterHref = orderAdminQuery({ status: 'unshipped', dup: tru
       bar.hidden = selectedIds.size === 0;
       if (selectedIds.size === 0) {
         const action = bar.querySelector('[data-bulk-action]');
+        const queueField = bar.querySelector('[data-bulk-queue]');
+        const shipOnField = bar.querySelector('[data-bulk-ship-on]');
         if (action instanceof HTMLInputElement) action.value = '';
+        if (queueField instanceof HTMLInputElement) queueField.value = '';
+        if (shipOnField instanceof HTMLInputElement) shipOnField.value = '';
       }
       if (all instanceof HTMLInputElement) {
         all.checked = pageBoxes.length > 0 && pageChecked === pageBoxes.length;
@@ -1791,11 +1803,13 @@ const duplicatePhoneFilterHref = orderAdminQuery({ status: 'unshipped', dup: tru
     const shipLaterError = document.querySelector('[data-order-ship-later-error]');
 
     function closeQueueModal() {
+      bulkQueuePending = false;
       if (queueDialog instanceof HTMLDialogElement && queueDialog.open) queueDialog.close();
     }
 
     function openQueueModal(orderId: string, code: string, current: string) {
       if (!(queueDialog instanceof HTMLDialogElement)) return;
+      bulkQueuePending = false;
       if (queueIdInput instanceof HTMLInputElement) queueIdInput.value = orderId;
       if (queueValueInput instanceof HTMLInputElement) queueValueInput.value = '';
       if (queueCodeEl instanceof HTMLElement) queueCodeEl.textContent = code;
@@ -1811,6 +1825,38 @@ const duplicatePhoneFilterHref = orderAdminQuery({ status: 'unshipped', dup: tru
         btn.title = blocked ? 'Chỉ dùng khi đơn đã gửi hàng' : '';
       }
       queueDialog.showModal();
+    }
+
+    function openBulkQueueModal() {
+      if (!(queueDialog instanceof HTMLDialogElement) || selectedIds.size === 0) return;
+      bulkQueuePending = true;
+      if (queueIdInput instanceof HTMLInputElement) queueIdInput.value = '';
+      if (queueValueInput instanceof HTMLInputElement) queueValueInput.value = '';
+      if (queueCodeEl instanceof HTMLElement) queueCodeEl.textContent = `${selectedIds.size} đơn đã chọn`;
+      for (const btn of queueDialog.querySelectorAll<HTMLButtonElement>('[data-order-queue-option]')) {
+        btn.toggleAttribute('disabled', false);
+        btn.setAttribute('aria-pressed', 'false');
+        btn.classList.remove('is-current');
+        btn.title = '';
+      }
+      queueDialog.showModal();
+    }
+
+    function submitBulkQueue(mode: string, shipOnYmd = '') {
+      const bar = root.querySelector('[data-order-bulk]');
+      if (!(bar instanceof HTMLFormElement) || selectedIds.size === 0) return;
+      const action = bar.querySelector('[data-bulk-action]');
+      const queueField = bar.querySelector('[data-bulk-queue]');
+      const shipOnField = bar.querySelector('[data-bulk-ship-on]');
+      if (action instanceof HTMLInputElement) action.value = 'queue';
+      if (queueField instanceof HTMLInputElement) queueField.value = mode;
+      if (shipOnField instanceof HTMLInputElement) shipOnField.value = shipOnYmd;
+      syncBulkHidden(bar);
+      closeQueueModal();
+      bulkShipLaterPending = false;
+      bar.dataset.confirmed = '1';
+      if (typeof bar.requestSubmit === 'function') bar.requestSubmit();
+      else bar.submit();
     }
 
     if (queueDialog instanceof HTMLDialogElement) {
@@ -1832,6 +1878,15 @@ const duplicatePhoneFilterHref = orderAdminQuery({ status: 'unshipped', dup: tru
         if (!(option instanceof HTMLButtonElement) || option.disabled) return;
         const value = option.dataset.orderQueueOption ?? '';
         if (!value) return;
+        if (bulkQueuePending) {
+          if (option.hasAttribute('data-order-queue-later')) {
+            closeQueueModal();
+            openBulkShipLaterModal();
+            return;
+          }
+          submitBulkQueue(value);
+          return;
+        }
         if (option.hasAttribute('data-order-queue-later')) {
           const orderId = queueIdInput instanceof HTMLInputElement ? queueIdInput.value : '';
           closeQueueModal();
@@ -1870,6 +1925,7 @@ const duplicatePhoneFilterHref = orderAdminQuery({ status: 'unshipped', dup: tru
 
     function openShipLaterModal(orderId: string) {
       if (!(shipLaterDialog instanceof HTMLDialogElement)) return;
+      bulkShipLaterPending = false;
       if (shipLaterIdInput instanceof HTMLInputElement) shipLaterIdInput.value = orderId;
       if (shipLaterDateInput instanceof HTMLInputElement) {
         shipLaterDateInput.value = shipLaterYmdAfter(0);
@@ -1880,7 +1936,21 @@ const duplicatePhoneFilterHref = orderAdminQuery({ status: 'unshipped', dup: tru
       shipLaterDialog.showModal();
     }
 
+    function openBulkShipLaterModal() {
+      if (!(shipLaterDialog instanceof HTMLDialogElement) || selectedIds.size === 0) return;
+      bulkShipLaterPending = true;
+      if (shipLaterIdInput instanceof HTMLInputElement) shipLaterIdInput.value = '';
+      if (shipLaterDateInput instanceof HTMLInputElement) {
+        shipLaterDateInput.value = shipLaterYmdAfter(0);
+        shipLaterDateInput.min = shipLaterYmdAfter(0);
+      }
+      if (shipLaterError instanceof HTMLElement) shipLaterError.hidden = true;
+      syncShipLaterPresets();
+      shipLaterDialog.showModal();
+    }
+
     function closeShipLaterModal() {
+      bulkShipLaterPending = false;
       if (shipLaterDialog instanceof HTMLDialogElement && shipLaterDialog.open) shipLaterDialog.close();
     }
 
@@ -1912,6 +1982,13 @@ const duplicatePhoneFilterHref = orderAdminQuery({ status: 'unshipped', dup: tru
         if (!/^\d{4}-\d{2}-\d{2}$/.test(shipLaterDateInput.value)) {
           event.preventDefault();
           if (shipLaterError instanceof HTMLElement) shipLaterError.hidden = false;
+          return;
+        }
+        if (bulkShipLaterPending) {
+          event.preventDefault();
+          const ymd = shipLaterDateInput.value;
+          closeShipLaterModal();
+          submitBulkQueue('later', ymd);
         }
       });
     }
@@ -1972,6 +2049,10 @@ const duplicatePhoneFilterHref = orderAdminQuery({ status: 'unshipped', dup: tru
         void runBulkExport();
         return;
       }
+      if (target.hasAttribute('data-bulk-queue-open')) {
+        openBulkQueueModal();
+        return;
+      }
       const demo = target.dataset.bulkDemo;
       const demoMsg = root.querySelector('[data-bulk-demo-msg]');
       if (demo && demoMsg instanceof HTMLElement) {
@@ -1984,7 +2065,11 @@ const duplicatePhoneFilterHref = orderAdminQuery({ status: 'unshipped', dup: tru
         const n = selectedIds.size;
         if (n === 0) return;
         const action = bar.querySelector('[data-bulk-action]');
+        const queueField = bar.querySelector('[data-bulk-queue]');
+        const shipOnField = bar.querySelector('[data-bulk-ship-on]');
         if (action instanceof HTMLInputElement) action.value = 'delete';
+        if (queueField instanceof HTMLInputElement) queueField.value = '';
+        if (shipOnField instanceof HTMLInputElement) shipOnField.value = '';
         bar.dataset.confirmTitle = `Xóa ${n} đơn đã chọn?`;
         bar.dataset.confirm = `${n} đơn sẽ bị xóa vĩnh viễn cùng dòng sản phẩm và không khôi phục được.`;
         bar.dataset.confirmOk = `Xóa ${n} đơn`;
@@ -1997,13 +2082,29 @@ const duplicatePhoneFilterHref = orderAdminQuery({ status: 'unshipped', dup: tru
       const form = event.target;
       if (!(form instanceof HTMLFormElement) || !form.hasAttribute('data-order-bulk') || event.defaultPrevented) return;
       const action = form.querySelector('[data-bulk-action]');
-      if (!(action instanceof HTMLInputElement) || action.value !== 'delete') {
+      if (!(action instanceof HTMLInputElement) || (action.value !== 'delete' && action.value !== 'queue')) {
         event.preventDefault();
         return;
       }
       if (selectedIds.size === 0) {
         event.preventDefault();
         return;
+      }
+      if (action.value === 'queue') {
+        const queueField = form.querySelector('[data-bulk-queue]');
+        const mode = queueField instanceof HTMLInputElement ? queueField.value : '';
+        if (!mode) {
+          event.preventDefault();
+          return;
+        }
+        if (mode === 'later') {
+          const shipOnField = form.querySelector('[data-bulk-ship-on]');
+          const ymd = shipOnField instanceof HTMLInputElement ? shipOnField.value : '';
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) {
+            event.preventDefault();
+            return;
+          }
+        }
       }
       syncBulkHidden(form);
     });

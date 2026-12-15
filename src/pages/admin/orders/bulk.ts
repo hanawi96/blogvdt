@@ -4,7 +4,13 @@ import { activityActor } from '../../../features/activity/log';
 import type { AddressSelectRow } from '../../../features/address/parse';
 import { mutationError } from '../../../features/auth/session';
 import { createSpxOrderExport } from '../../../features/orders/order-exports';
-import { deleteOrders, orderAdminQuery, readOrderBulk, readOrderListContext } from '../../../features/orders/orders';
+import {
+  deleteOrders,
+  orderAdminQuery,
+  readOrderBulk,
+  readOrderListContext,
+  setOrdersQueueMode,
+} from '../../../features/orders/orders';
 import { createDb } from '../../../lib/db/client';
 import { getDbBinding, getMediaBucket } from '../../../lib/cloudflare/env';
 import { routes } from '../../../lib/routes';
@@ -77,6 +83,28 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
     try {
       const count = await deleteOrders(db, bulk.ids, await activityActor(db, session.userId));
       return redirect(orderAdminQuery({ ...list, page: 1, notice: 'bulk-deleted', n: count }), 303);
+    } catch (failure) {
+      console.error(JSON.stringify({ event: 'order_bulk_failed', action: bulk.action, name: failure instanceof Error ? failure.name : 'unknown' }));
+      return redirect(orderAdminQuery({ ...list, notice: 'bulk-error' }), 303);
+    }
+  }
+
+  if (bulk.action === 'queue') {
+    const db = createDb(getDbBinding());
+    try {
+      const result = await setOrdersQueueMode(db, bulk.ids, bulk.queue, {
+        shipOnYmd: bulk.shipOnYmd,
+      });
+      return redirect(
+        orderAdminQuery({
+          ...list,
+          page: 1,
+          notice: 'bulk-queue',
+          n: result.ok,
+          skip: result.skipped,
+        }),
+        303,
+      );
     } catch (failure) {
       console.error(JSON.stringify({ event: 'order_bulk_failed', action: bulk.action, name: failure instanceof Error ? failure.name : 'unknown' }));
       return redirect(orderAdminQuery({ ...list, notice: 'bulk-error' }), 303);

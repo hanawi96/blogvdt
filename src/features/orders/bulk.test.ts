@@ -27,6 +27,27 @@ describe('readOrderBulk', () => {
     expect(readOrderBulk(form([['bulk', 'export'], ['ids', '1']]))).toEqual({ action: 'export', ids: [1] });
   });
 
+  it('nhận action queue và mode hợp lệ', () => {
+    expect(readOrderBulk(form([['bulk', 'queue'], ['queue', 'shipped'], ['ids', '2']]))).toEqual({
+      action: 'queue',
+      ids: [2],
+      queue: 'shipped',
+    });
+    expect(readOrderBulk(form([['bulk', 'queue'], ['queue', 'later'], ['shipOn', '2026-12-20'], ['ids', '9']]))).toEqual({
+      action: 'queue',
+      ids: [9],
+      queue: 'later',
+      shipOnYmd: '2026-12-20',
+    });
+  });
+
+  it('từ chối queue thiếu mode, mode lạ hoặc gửi sau thiếu ngày', () => {
+    expect(readOrderBulk(form([['bulk', 'queue'], ['ids', '1']]))).toBeNull();
+    expect(readOrderBulk(form([['bulk', 'queue'], ['queue', 'completed'], ['ids', '1']]))).toBeNull();
+    expect(readOrderBulk(form([['bulk', 'queue'], ['queue', 'later'], ['ids', '1']]))).toBeNull();
+    expect(readOrderBulk(form([['bulk', 'queue'], ['queue', 'later'], ['shipOn', '20-12-2026'], ['ids', '1']]))).toBeNull();
+  });
+
   it('từ chối khi thiếu action, action lạ hoặc không có id', () => {
     expect(readOrderBulk(form([['ids', '1']]))).toBeNull();
     expect(readOrderBulk(form([['bulk', 'xoa-het'], ['ids', '1']]))).toBeNull();
@@ -43,7 +64,7 @@ describe('readOrderBulk', () => {
     expect(readOrderBulk(form(exactly))?.ids).toHaveLength(ORDER_BULK_MAX);
   });
 
-  it('bộ action cố định gồm xóa và export', () => {
-    expect([...ORDER_BULK_ACTIONS]).toEqual(['delete', 'export']);
+  it('bộ action cố định gồm xóa, export và queue', () => {
+    expect([...ORDER_BULK_ACTIONS]).toEqual(['delete', 'export', 'queue']);
   });
 });

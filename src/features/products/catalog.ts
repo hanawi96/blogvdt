@@ -6,6 +6,7 @@ import { listingMediaKey, MEDIA_CARD_SIZE } from '../media/files';
 import { readAudience } from './audience';
 import { ratingFormValue } from './form';
 import { productShipBadge, type ProductShipBadge } from '../shipping/customer-fee';
+import { productSoldTotal } from './sold';
 import { sellableProductWhere } from './status';
 import { qtyBounds } from './qty';
 import { readWeightScale, type WeightScale } from './weight';
@@ -151,7 +152,7 @@ export async function listCatalogProducts(db: AppDb, query: CatalogQuery) {
       price: products.price,
       comparePrice: products.comparePrice,
       rating: products.rating,
-      sold: soldCount,
+      sold: productSoldTotal,
       cordType: products.cordType,
       audience: products.audience,
       weightScale: productCategories.weightScale,
@@ -190,7 +191,7 @@ export async function listBestSellers(db: AppDb, limit = 5): Promise<CatalogCard
       price: products.price,
       comparePrice: products.comparePrice,
       rating: products.rating,
-      sold: soldCount,
+      sold: productSoldTotal,
       cordType: products.cordType,
       audience: products.audience,
       weightScale: productCategories.weightScale,
@@ -212,13 +213,6 @@ export async function listBestSellers(db: AppDb, limit = 5): Promise<CatalogCard
   return rows.map(toCard);
 }
 
-// Lượt bán = sold_base (lịch sử) + đơn một mẫu + đơn nhiều mẫu; bỏ hủy + gửi bù.
-const soldCount = sql<number>`(
-  coalesce(${products.soldBase}, 0)
-  + coalesce((select sum(o.quantity) from orders o where o.product_id = ${products.id} and o.status <> 'cancelled' and o.compensation = 0 and o.refused = 0), 0)
-  + coalesce((select sum(i.quantity) from order_items i join orders o2 on o2.id = i.order_id where i.product_id = ${products.id} and o2.status <> 'cancelled' and o2.compensation = 0 and o2.refused = 0), 0)
-)`;
-
 // % giảm = (giá gốc − giá bán) / giá gốc; mẫu không giảm xếp cuối.
 const discountRatio = sql<number>`(
   case
@@ -229,7 +223,7 @@ const discountRatio = sql<number>`(
 )`;
 
 function catalogOrder(sort: CatalogSort) {
-  if (sort === 'ban-chay') return [desc(soldCount), asc(products.sortOrder), asc(products.id)] as const;
+  if (sort === 'ban-chay') return [desc(productSoldTotal), asc(products.sortOrder), asc(products.id)] as const;
   if (sort === 'giam-gia') return [desc(discountRatio), asc(products.sortOrder), asc(products.id)] as const;
   // Mặc định: giá thấp → cao
   return [asc(products.price), asc(products.sortOrder), asc(products.id)] as const;
@@ -254,8 +248,8 @@ function readPage(value: string | null): number {
   return Number.isInteger(page) && page > 0 ? page : 1;
 }
 
-/** Lượt bán gộp đơn 1 mẫu + dòng đơn nhiều mẫu (bỏ đơn hủy). Dùng chung catalog / tìm kiếm. */
-export const productSoldCount = soldCount;
+/** Lượt bán hiển thị (sold_base + sold_orders). Dùng chung catalog / tìm kiếm / bán kèm. */
+export const productSoldCount = productSoldTotal;
 
 export function toCatalogCard(row: {
   id: number;

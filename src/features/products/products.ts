@@ -18,6 +18,7 @@ import {
   replaceProductCategoryWrites,
   resolveProductCategoryIds,
 } from './product-category-links';
+import { productSoldTotal } from './sold';
 import { isProductStatus, type ProductStatus } from './status';
 
 /** Số sản phẩm mỗi trang danh sách admin. */
@@ -219,7 +220,7 @@ export async function listProducts(
         comparePrice: products.comparePrice,
         stockQty: products.stockQty,
         rating: products.rating,
-        sold: soldQty,
+        sold: productSoldTotal,
         categoryId: products.categoryId,
         categoryName: productCategories.name,
         cordType: products.cordType,
@@ -291,24 +292,9 @@ export async function listProducts(
   };
 }
 
-// Số lượng đã bán = sold_base + đơn một mẫu (không có order_items) + dòng order_items; bỏ hủy + gửi bù + không nhận.
-const soldQty = sql<number>`(
-  coalesce(${products.soldBase}, 0)
-  + coalesce((
-    select sum(o.quantity) from orders o
-    where o.product_id = ${products.id} and o.status <> 'cancelled' and o.compensation = 0 and o.refused = 0
-      and not exists (select 1 from order_items i where i.order_id = o.id)
-  ), 0)
-  + coalesce((
-    select sum(i.quantity) from order_items i
-    join orders o2 on o2.id = i.order_id
-    where i.product_id = ${products.id} and o2.status <> 'cancelled' and o2.compensation = 0 and o2.refused = 0
-  ), 0)
-)`;
-
 function productOrder(sort: ProductListSort) {
-  if (sort === 'sold-desc') return [desc(soldQty), desc(products.updatedAt), desc(products.id)] as const;
-  if (sort === 'sold-asc') return [asc(soldQty), desc(products.updatedAt), desc(products.id)] as const;
+  if (sort === 'sold-desc') return [desc(productSoldTotal), desc(products.updatedAt), desc(products.id)] as const;
+  if (sort === 'sold-asc') return [asc(productSoldTotal), desc(products.updatedAt), desc(products.id)] as const;
   if (sort === 'oldest') return [asc(products.updatedAt), asc(products.id)] as const;
   if (sort === 'name') return [asc(products.name), desc(products.id)] as const;
   if (sort === 'price-asc') return [asc(products.price), desc(products.id)] as const;

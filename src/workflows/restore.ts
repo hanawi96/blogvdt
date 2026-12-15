@@ -3,6 +3,12 @@ import { ingestD1Import, initD1Import, md5Hex, pollD1Import } from '../features/
 import { getBackupJob } from '../features/backups/jobs';
 import { releaseRestoreLock } from '../features/backups/restore-lock';
 import { enqueueBackup } from '../features/backups/service';
+import {
+  RESTORE_IMPORT_MAX_POLLS,
+  RESTORE_IMPORT_POLL_SLEEP,
+  RESTORE_PRE_MAX_POLLS,
+  RESTORE_PRE_POLL_SLEEP,
+} from '../features/backups/workflow-limits';
 import { createDb } from '../lib/db/client';
 import { sessions } from '../lib/db/schema';
 
@@ -53,15 +59,15 @@ export class RestoreWorkflow extends WorkflowEntrypoint<RestoreEnv, RestoreParam
         return created.job.id;
       });
 
-      for (let attempt = 0; attempt < 90; attempt += 1) {
+      for (let attempt = 0; attempt < RESTORE_PRE_MAX_POLLS; attempt += 1) {
         const status = await step.do(`wait-pre-${attempt}`, async () => {
           const row = await getBackupJob(db, preId);
           return row?.status ?? 'missing';
         });
         if (status === 'success') break;
         if (status === 'failed') throw new Error('Backup trước restore thất bại.');
-        await step.sleep(`sleep-pre-${attempt}`, '2 seconds');
-        if (attempt === 89) throw new Error('Hết thời gian chờ backup trước restore.');
+        await step.sleep(`sleep-pre-${attempt}`, RESTORE_PRE_POLL_SLEEP);
+        if (attempt === RESTORE_PRE_MAX_POLLS - 1) throw new Error('Hết thời gian chờ backup trước restore.');
       }
 
       const meta = await step.do('hash-r2', async () => {
@@ -94,11 +100,15 @@ export class RestoreWorkflow extends WorkflowEntrypoint<RestoreEnv, RestoreParam
         ingestD1Import(this.env, meta.etag, upload.filename),
       );
 
-      for (let attempt = 0; attempt < 90; attempt += 1) {
-        const status = await step.do(`poll-import-${attempt}`, async () => pollD1Import(this.env, bookmark));
+      for (let attempt = 0; attempt < RESTORE_IMPORT_MAX_POLLS; attempt += 1) {
+        const status = await step.do(
+          `poll-import-${attempt}`,
+          { retries: { limit: 2, delay: '10 seconds', backoff: 'linear' } },
+          async () => pollD1Import(this.env, bookmark),
+        );
         if (status === 'complete') break;
-        await step.sleep(`sleep-import-${attempt}`, '3 seconds');
-        if (attempt === 89) throw new Error('Hết thời gian chờ import D1.');
+        await step.sleep(`sleep-import-${attempt}`, RESTORE_IMPORT_POLL_SLEEP);
+        if (attempt === RESTORE_IMPORT_MAX_POLLS - 1) throw new Error('Hết thời gian chờ import D1.');
       }
 
       await step.do('clear-sessions', async () => {

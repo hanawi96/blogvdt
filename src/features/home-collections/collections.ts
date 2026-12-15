@@ -1,10 +1,11 @@
-import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray } from 'drizzle-orm';
 import { activityWrite, commitWrites, quotedLabel, type ActivityActor } from '../activity/log';
 import { isUniqueViolation } from '../orders/order';
 import { slugify } from '../posts/slug';
 import { listingMediaKey } from '../media/files';
 import { categoryMovePlan } from '../products/categories';
 import { toCatalogCard, type CatalogCard } from '../products/catalog';
+import { productSoldTotal } from '../products/sold';
 import { sellableProductWhere } from '../products/status';
 import type { AppDb } from '../../lib/db/client';
 import { routes } from '../../lib/routes';
@@ -353,12 +354,6 @@ const columns = {
   updatedAt: homeCollections.updatedAt,
 };
 
-const soldCount = sql<number>`(
-  coalesce(${products.soldBase}, 0)
-  + coalesce((select sum(o.quantity) from orders o where o.product_id = ${products.id} and o.status <> 'cancelled' and o.compensation = 0 and o.refused = 0), 0)
-  + coalesce((select sum(i.quantity) from order_items i join orders o2 on o2.id = i.order_id where i.product_id = ${products.id} and o2.status <> 'cancelled' and o2.compensation = 0 and o2.refused = 0), 0)
-)`;
-
 export async function listHomeCollections(db: AppDb): Promise<HomeCollection[]> {
   const rows = await db
     .select(columns)
@@ -502,7 +497,7 @@ async function loadCardsByIds(db: AppDb, ids: readonly number[]): Promise<Map<nu
       price: products.price,
       comparePrice: products.comparePrice,
       rating: products.rating,
-      sold: soldCount,
+      sold: productSoldTotal,
       cordType: products.cordType,
       audience: products.audience,
       weightScale: productCategories.weightScale,
@@ -663,7 +658,7 @@ export async function listHomeCollectionProductPicksPaged(
           .leftJoin(media, eq(products.coverMediaId, media.id))
           .leftJoin(productCategories, eq(products.categoryId, productCategories.id))
           .where(where)
-          .orderBy(desc(soldCount), desc(products.id))
+          .orderBy(desc(productSoldTotal), desc(products.id))
           .limit(pageSize)
           .offset(offset);
 

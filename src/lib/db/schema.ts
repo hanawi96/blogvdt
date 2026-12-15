@@ -225,6 +225,8 @@ export const products = sqliteTable(
     rating: integer('rating').notNull().default(0),
     // Lượt bán nền (lịch sử Turso/import). Cộng với đơn trên D1 khi hiển thị.
     soldBase: integer('sold_base').notNull().default(0),
+    // SL bán từ đơn D1 hợp lệ (không hủy / gửi bù / không nhận). Đồng bộ khi ghi đơn — tránh subquery N+1.
+    soldOrders: integer('sold_orders').notNull().default(0),
     seoTitle: text('seo_title'),
     metaDescription: text('meta_description'),
     /** SEO trang SP: index | noindex (mặc định noindex — tránh trùng nội dung). */
@@ -236,6 +238,7 @@ export const products = sqliteTable(
     index('products_status_idx').on(table.status),
     index('products_featured_idx').on(table.isFeatured),
     index('products_category_idx').on(table.categoryId),
+    index('products_sold_orders_idx').on(table.soldOrders),
     check('products_status_check', sql`${table.status} in ('active', 'inactive')`),
     check('products_audience_check', sql`${table.audience} in ('none', 'both', 'boy', 'girl')`),
     check('products_robots_check', sql`${table.robots} in ('index', 'noindex')`),
@@ -244,6 +247,7 @@ export const products = sqliteTable(
     check('products_stock_qty_check', sql`${table.stockQty} >= 0`),
     check('products_rating_check', sql`${table.rating} >= 0 and ${table.rating} <= 50`),
     check('products_sold_base_check', sql`${table.soldBase} >= 0`),
+    check('products_sold_orders_check', sql`${table.soldOrders} >= 0`),
   ],
 );
 
@@ -427,6 +431,7 @@ export const orders = sqliteTable(
   (table) => [
     index('orders_status_idx').on(table.status),
     index('orders_created_at_idx').on(table.createdAt),
+    index('orders_stats_scope_created_idx').on(table.compensation, table.refused, table.createdAt),
     index('orders_phone_idx').on(table.phone),
     index('orders_customer_id_idx').on(table.customerId),
     index('orders_landing_idx').on(table.landingSlug),
@@ -574,6 +579,7 @@ export const orderItems = sqliteTable(
   (table) => [
     index('order_items_order_idx').on(table.orderId),
     index('order_items_product_idx').on(table.productId),
+    index('order_items_product_order_idx').on(table.productId, table.orderId),
     check('order_items_quantity_check', sql`${table.quantity} > 0`),
     check('order_items_price_check', sql`${table.unitPrice} >= 0`),
     check('order_items_unit_cost_check', sql`${table.unitCost} is null or ${table.unitCost} >= 0`),

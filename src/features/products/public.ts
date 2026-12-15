@@ -1,6 +1,6 @@
-import { and, asc, eq, inArray, isNotNull, ne, notExists, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, or } from 'drizzle-orm';
 import type { AppDb } from '../../lib/db/client';
-import { media, orderItems, orders, productCategories, productMedia, products } from '../../lib/db/schema';
+import { media, productCategories, productMedia, products } from '../../lib/db/schema';
 import { routes } from '../../lib/routes';
 import { loadProductCosts } from '../materials/recipes';
 import { listingMediaKey } from '../media/files';
@@ -201,57 +201,26 @@ export async function listStaffPickerProducts(
   options?: { inStockOnly?: boolean },
 ): Promise<{ products: StaffPickerProduct[]; categories: StaffPickerCategory[] }> {
   const inStockOnly = options?.inStockOnly === true;
-  const [rows, itemSold, singleSold] = await Promise.all([
-    db
-      .select({
-        id: products.id,
-        name: products.name,
-        price: products.price,
-        soldBase: products.soldBase,
-        weightScale: productCategories.weightScale,
-        categoryId: productCategories.id,
-        categoryName: productCategories.name,
-        categorySlug: productCategories.slug,
-        categorySort: productCategories.sortOrder,
-        coverKey: media.r2Key,
-        cardKey: media.cardR2Key,
-        coverAlt: media.altText,
-      })
-      .from(products)
-      .leftJoin(productCategories, eq(products.categoryId, productCategories.id))
-      .leftJoin(media, eq(products.coverMediaId, media.id))
-      .where(inStockOnly ? sellableProductWhere() : activeProductWhere()),
-    db
-      .select({
-        productId: orderItems.productId,
-        sold: sql<number>`coalesce(sum(${orderItems.quantity}), 0)`,
-      })
-      .from(orderItems)
-      .innerJoin(orders, eq(orderItems.orderId, orders.id))
-      .where(and(isNotNull(orderItems.productId), ne(orders.status, 'cancelled'), eq(orders.compensation, 0), eq(orders.refused, 0)))
-      .groupBy(orderItems.productId),
-    db
-      .select({
-        productId: orders.productId,
-        sold: sql<number>`coalesce(sum(${orders.quantity}), 0)`,
-      })
-      .from(orders)
-      .where(
-        and(
-          isNotNull(orders.productId),
-          ne(orders.status, 'cancelled'),
-          eq(orders.compensation, 0),
-          eq(orders.refused, 0),
-          notExists(db.select({ id: orderItems.id }).from(orderItems).where(eq(orderItems.orderId, orders.id))),
-        ),
-      )
-      .groupBy(orders.productId),
-  ]);
-  const soldByProduct = new Map<number, number>();
-  for (const row of [...itemSold, ...singleSold]) {
-    if (row.productId == null) continue;
-    soldByProduct.set(row.productId, (soldByProduct.get(row.productId) ?? 0) + Number(row.sold));
-  }
+  const rows = await db
+    .select({
+      id: products.id,
+      name: products.name,
+      price: products.price,
+      soldBase: products.soldBase,
+      soldOrders: products.soldOrders,
+      weightScale: productCategories.weightScale,
+      categoryId: productCategories.id,
+      categoryName: productCategories.name,
+      categorySlug: productCategories.slug,
+      categorySort: productCategories.sortOrder,
+      coverKey: media.r2Key,
+      cardKey: media.cardR2Key,
+      coverAlt: media.altText,
+    })
+    .from(products)
+    .leftJoin(productCategories, eq(products.categoryId, productCategories.id))
+    .leftJoin(media, eq(products.coverMediaId, media.id))
+    .where(inStockOnly ? sellableProductWhere() : activeProductWhere());
   const productIds = rows.map((row) => row.id);
   const [costs, categoryIdsByProduct, activeCategories] = await Promise.all([
     loadProductCosts(db, productIds),
@@ -285,7 +254,7 @@ export async function listStaffPickerProducts(
         categoryIds,
         categoryName: row.categoryName ?? '',
         categorySlug: row.categorySlug ?? '',
-        sold: (soldByProduct.get(row.id) ?? 0) + Math.max(0, row.soldBase || 0),
+        sold: Math.max(0, row.soldBase || 0) + Math.max(0, row.soldOrders || 0),
         coverUrl: listKey ? routes.media(listKey) : null,
         coverAlt: row.coverAlt ?? '',
         unitCost: unitCost === undefined ? null : unitCost,

@@ -1,11 +1,12 @@
 import { mergeAttributes, Node } from '@tiptap/core';
 import { escapeHTMLAttribute } from '@tiptap/static-renderer';
-import { and, asc, desc, eq, inArray, like, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, like } from 'drizzle-orm';
 import type { AppDb } from '../../lib/db/client';
-import { media, orderItems, orders, productCategories, products } from '../../lib/db/schema';
+import { media, productCategories, products } from '../../lib/db/schema';
 import { formatVnd } from '../../lib/money';
 import { routes } from '../../lib/routes';
 import { listingMediaKey, MEDIA_CARD_SIZE } from '../media/files';
+import { productSoldTotal } from '../products/sold';
 import { sellableProductWhere } from '../products/status';
 import { blockMoveState, moveBlock } from './image-move';
 
@@ -124,12 +125,8 @@ export async function searchActiveProducts(db: AppDb, query: string): Promise<Pr
   return toHits(rows);
 }
 
-/** Top sản phẩm đang bán theo tổng số lượng trong đơn (bỏ hủy + gửi bù). Ít đơn thì fallback sortOrder. */
+/** Top sản phẩm đang bán theo sold_base + sold_orders (đồng bộ khi ghi đơn). */
 export async function listTopSellingProducts(db: AppDb, limit = 5): Promise<ProductCardHit[]> {
-  const sold = sql<number>`(
-    coalesce(${products.soldBase}, 0)
-    + coalesce(sum(case when ${orders.status} is not null and ${orders.status} <> 'cancelled' and ${orders.compensation} = 0 and ${orders.refused} = 0 then ${orderItems.quantity} else 0 end), 0)
-  )`;
   const rows = await db
     .select({
       id: products.id,
@@ -138,16 +135,13 @@ export async function listTopSellingProducts(db: AppDb, limit = 5): Promise<Prod
       slug: products.slug,
       coverKey: media.r2Key,
       cardKey: media.cardR2Key,
-      sold,
+      sold: productSoldTotal,
     })
     .from(products)
     .leftJoin(media, eq(products.coverMediaId, media.id))
     .leftJoin(productCategories, eq(products.categoryId, productCategories.id))
-    .leftJoin(orderItems, eq(orderItems.productId, products.id))
-    .leftJoin(orders, eq(orders.id, orderItems.orderId))
     .where(sellableProductWhere())
-    .groupBy(products.id)
-    .orderBy(desc(sold), asc(products.sortOrder), asc(products.id))
+    .orderBy(desc(productSoldTotal), asc(products.sortOrder), asc(products.id))
     .limit(Math.max(1, Math.min(limit, 12)));
   return toHits(rows);
 }

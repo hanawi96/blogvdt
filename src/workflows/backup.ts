@@ -1,11 +1,22 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from 'cloudflare:workers';
 import { backupObjectKey, pollD1Export, sha256Hex, startD1Export } from '../features/backups/d1-api';
 import { driveConfigured, uploadBackupToDrive } from '../features/backups/drive';
-import { clampRetentionKeep, getBackupJob, markJobFailed, markJobSuccess } from '../features/backups/jobs';
-import { applyBackupRetention } from '../features/backups/retention';
+import {
+  clampRetentionKeep,
+  getBackupJob,
+  listOldFullSuccessBeyondRetention,
+  markJobFailed,
+  markJobSuccess,
+} from '../features/backups/jobs';
+import { removeBackupJob } from '../features/backups/retention';
 import { getBackupSettings } from '../features/backups/settings';
 import { tablesForD1Export } from '../features/backups/tables';
 import { vnDayKey } from '../features/backups/time';
+import {
+  BACKUP_EXPORT_MAX_POLLS,
+  BACKUP_EXPORT_POLL_SLEEP,
+  friendlyBackupError,
+} from '../features/backups/workflow-limits';
 import { createDb } from '../lib/db/client';
 
 export type BackupParams = { jobId: number };
@@ -45,11 +56,16 @@ export class BackupWorkflow extends WorkflowEntrypoint<BackupEnv, BackupParams> 
         return startD1Export(this.env, tables);
       });
 
+      // Poll thưa: mỗi fetch tính vào hạn subrequest của cả Workflow instance (Free ≈ 50).
       let exported: { filename: string; signedUrl: string } | null = null;
-      for (let attempt = 0; attempt < 60; attempt += 1) {
-        exported = await step.do(`poll-export-${attempt}`, async () => pollD1Export(this.env, bookmark));
+      for (let attempt = 0; attempt < BACKUP_EXPORT_MAX_POLLS; attempt += 1) {
+        exported = await step.do(
+          `poll-export-${attempt}`,
+          { retries: { limit: 2, delay: '10 seconds', backoff: 'linear' } },
+          async () => pollD1Export(this.env, bookmark),
+        );
         if (exported) break;
-        await step.sleep(`wait-export-${attempt}`, '5 seconds');
+        await step.sleep(`wait-export-${attempt}`, BACKUP_EXPORT_POLL_SLEEP);
       }
       if (!exported) throw new Error('Hết thời gian chờ export D1.');
 
@@ -112,12 +128,25 @@ export class BackupWorkflow extends WorkflowEntrypoint<BackupEnv, BackupParams> 
         });
       });
 
-      await step.do('retention', async () => {
-        await applyBackupRetention(db, this.env, clampRetentionKeep(settings.retentionCount));
+      // Mỗi bản cũ một step — tránh một step xóa hàng loạt R2/Drive cháy subrequest.
+      const staleIds = await step.do('retention-list', async () => {
+        const stale = await listOldFullSuccessBeyondRetention(db, clampRetentionKeep(settings.retentionCount));
+        return stale.map((row) => row.id);
       });
+      for (const staleId of staleIds) {
+        await step.do(`retention-${staleId}`, async () => {
+          const row = await getBackupJob(db, staleId);
+          if (row) await removeBackupJob(db, this.env, row);
+        });
+      }
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Backup thất bại.';
-      await markJobFailed(db, jobId, message);
+      const raw = error instanceof Error ? error.message : 'Backup thất bại.';
+      const message = friendlyBackupError(raw);
+      try {
+        await markJobFailed(db, jobId, message);
+      } catch {
+        /* hết hạn subrequest / D1 — UI vẫn có thể hiện lỗi Workflow */
+      }
       throw error;
     }
   }
